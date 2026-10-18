@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -40,6 +41,8 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+I2C_HandleTypeDef hi2c3;
+
 SPI_HandleTypeDef hspi1;
 
 TIM_HandleTypeDef htim3;
@@ -64,6 +67,7 @@ static void MX_GPIO_Init(void);
 static void MX_TIM6_Init(void);
 static void MX_TIM3_Init(void);
 static void MX_SPI1_Init(void);
+static void MX_I2C3_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -131,6 +135,39 @@ static void accel_read_xyz(int16_t *x, int16_t *y, int16_t *z)
   *x = (int16_t)((rx[2] << 8) | rx[1]);     /* yüksek byte << 8 | düşük byte */
   *y = (int16_t)((rx[4] << 8) | rx[3]);
   *z = (int16_t)((rx[6] << 8) | rx[5]);
+}
+
+/* DS3231 sayıları BCD olarak saklar: 0x45 -> 45 (onlar basamağı üst 4 bit, birler alt 4 bit) */
+static uint8_t bcd2bin(uint8_t v)
+{
+  return (v >> 4) * 10 + (v & 0x0F);
+}
+
+/* 45 -> 0x45 (bcd2bin'in tersi) */
+static uint8_t bin2bcd(uint8_t v)
+{
+  return ((v / 10) << 4) | (v % 10);
+}
+
+/* RTC'yi bu kodun derlendiği tarih/saate ayarlar */
+static void rtc_set_from_build_time(void)
+{
+  static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  const char *d = __DATE__;                 /* örnek: "Oct 18 2026" */
+  const char *t = __TIME__;                 /* örnek: "14:05:33"    */
+  char m[4] = { d[0], d[1], d[2], 0 };
+
+  uint8_t month = (uint8_t)((strstr(months, m) - months) / 3 + 1);
+  uint8_t day   = (d[4] == ' ' ? 0 : d[4] - '0') * 10 + (d[5] - '0');
+  uint8_t year  = (d[9] - '0') * 10 + (d[10] - '0');
+  uint8_t hh    = (t[0] - '0') * 10 + (t[1] - '0');
+  uint8_t mm    = (t[3] - '0') * 10 + (t[4] - '0');
+  uint8_t ss    = (t[6] - '0') * 10 + (t[7] - '0');
+
+  /* 0x00..0x06: sn, dk, saat, gün adı, gün, ay, yıl */
+  uint8_t buf[7] = { bin2bcd(ss), bin2bcd(mm), bin2bcd(hh), 1,
+                     bin2bcd(day), bin2bcd(month), bin2bcd(year) };
+  HAL_I2C_Mem_Write(&hi2c3, 0x68 << 1, 0x00, I2C_MEMADD_SIZE_8BIT, buf, 7, 10);
 }
 
 /* TIM6 her 1 ms'de bir taştığında HAL bu fonksiyonu çağırır (kesme içinde çalışır) */
@@ -217,6 +254,7 @@ int main(void)
   MX_TIM6_Init();
   MX_TIM3_Init();
   MX_SPI1_Init();
+  MX_I2C3_Init();
   /* USER CODE BEGIN 2 */
   HAL_GPIO_WritePin(GPIOD, leds[0], GPIO_PIN_SET);
   HAL_Delay(10);
@@ -236,6 +274,33 @@ int main(void)
   printf("Ivmeolcer WHO_AM_I = 0x%02X\n", accel_read(0x0F));
   accel_write(0x20, 0x6F);                  /* CTRL_REG4: 100 Hz, BDU, X/Y/Z açık */
   uint32_t lastAccel = 0;
+
+  /* I2C taraması: hatta kimler var? (adres 1..127) */
+  printf("I2C3 taramasi:\n");
+  for (uint8_t addr = 1; addr < 128; addr++)
+  {
+    if (HAL_I2C_IsDeviceReady(&hi2c3, addr << 1, 2, 5) == HAL_OK)
+    {
+      printf("  0x%02X adresinde cihaz var\n", addr);
+    }
+  }
+  uint32_t lastRtc = 0;
+
+  /* Saat geçerli mi? Durum register'ı 0x0F, bit 7 = OSF */
+  uint8_t status = 0;
+  HAL_I2C_Mem_Read(&hi2c3, 0x68 << 1, 0x0F, I2C_MEMADD_SIZE_8BIT, &status, 1, 10);
+  if (status & 0x80)
+  {
+    rtc_set_from_build_time();
+    status &= ~0x80;                        /* OSF bitini temizle */
+    HAL_I2C_Mem_Write(&hi2c3, 0x68 << 1, 0x0F, I2C_MEMADD_SIZE_8BIT, &status, 1, 10);
+    printf("RTC zamani gecersizdi -> derleme zamanina ayarlandi\n");
+  }
+  else
+  {
+    printf("RTC zamani gecerli, dokunulmadi\n");
+  }
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -244,14 +309,14 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-    /* USER CODE BEGIN 3 */
+	    /* USER CODE BEGIN 3 */
 	    if (buttonEvent)
 	    {
 	      buttonEvent = 0;
 	      printf("Butona basildi -> yon: %d, zaman: %lu ms\n", dir, msTicks);
 	    }
 
-	    if (msTicks - lastAccel >= 200)         /* saniyede 5 kez yazdır */
+	    if (0 && msTicks - lastAccel >= 200)    /* ivmeölçer çıktısı geçici olarak kapalı */
 	    {
 	      lastAccel = msTicks;
 	      int16_t x, y, z;
@@ -259,8 +324,24 @@ int main(void)
 	      printf("X:%6ld  Y:%6ld  Z:%6ld mg\n",
 	             (int32_t)x * 6 / 100, (int32_t)y * 6 / 100, (int32_t)z * 6 / 100);
 	    }
-  }
-  /* USER CODE END 3 */
+
+	    if (msTicks - lastRtc >= 1000)          /* saniyede bir saati oku */
+	    {
+	      lastRtc = msTicks;
+	      uint8_t t[7];                          /* 0x00..0x06: sn, dk, saat, gün adı, gün, ay, yıl */
+	      if (HAL_I2C_Mem_Read(&hi2c3, 0x68 << 1, 0x00, I2C_MEMADD_SIZE_8BIT, t, 7, 10) == HAL_OK)
+	      {
+	        printf("RTC: 20%02d-%02d-%02d %02d:%02d:%02d\n",
+	               bcd2bin(t[6]), bcd2bin(t[5] & 0x1F), bcd2bin(t[4]),
+	               bcd2bin(t[2] & 0x3F), bcd2bin(t[1]), bcd2bin(t[0] & 0x7F));
+	      }
+	      else
+	      {
+	        printf("RTC okunamadi\n");
+	      }
+	    }
+	  }
+	  /* USER CODE END 3 */
 }
 
 /**
@@ -306,6 +387,40 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief I2C3 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_I2C3_Init(void)
+{
+
+  /* USER CODE BEGIN I2C3_Init 0 */
+
+  /* USER CODE END I2C3_Init 0 */
+
+  /* USER CODE BEGIN I2C3_Init 1 */
+
+  /* USER CODE END I2C3_Init 1 */
+  hi2c3.Instance = I2C3;
+  hi2c3.Init.ClockSpeed = 100000;
+  hi2c3.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c3.Init.OwnAddress1 = 0;
+  hi2c3.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c3.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c3.Init.OwnAddress2 = 0;
+  hi2c3.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c3.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN I2C3_Init 2 */
+
+  /* USER CODE END I2C3_Init 2 */
+
 }
 
 /**
