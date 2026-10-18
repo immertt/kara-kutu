@@ -32,7 +32,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define LCD_ADDR  (0x27 << 1)   /* PCF8574T varsayılan adresi; taramada 0x3F çıkarsa onu yaz */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -170,6 +170,56 @@ static void rtc_set_from_build_time(void)
   HAL_I2C_Mem_Write(&hi2c3, 0x68 << 1, 0x00, I2C_MEMADD_SIZE_8BIT, buf, 7, 10);
 }
 
+/* ---------- LCD (HD44780 + PCF8574, 4-bit mod) ----------
+ * PCF8574 çıkışları: P0=RS  P1=RW  P2=EN  P3=Arka ışık  P4..P7=D4..D7 */
+#define LCD_RS   0x01
+#define LCD_EN   0x04
+#define LCD_BL   0x08
+
+/* 4 bitlik veriyi LCD'ye gönderir: EN'i 1 yapıp 0 yapmak = "bunu oku" */
+static void lcd_write4(uint8_t bits)
+{
+  uint8_t d = bits | LCD_BL;
+  uint8_t seq[2] = { d | LCD_EN, d & ~LCD_EN };
+  HAL_I2C_Master_Transmit(&hi2c3, LCD_ADDR, seq, 2, 10);
+}
+
+/* 8 bitlik bir byte'ı iki parça (önce üst 4 bit, sonra alt 4 bit) halinde gönderir */
+static void lcd_send(uint8_t value, uint8_t rs)
+{
+  lcd_write4((value & 0xF0) | rs);
+  lcd_write4(((value << 4) & 0xF0) | rs);
+}
+
+static void lcd_cmd(uint8_t cmd)
+{
+  lcd_send(cmd, 0);
+  if (cmd == 0x01 || cmd == 0x02) HAL_Delay(2);   /* temizle/başa dön yavaş komutlar */
+}
+
+static void lcd_init(void)
+{
+  HAL_Delay(50);                    /* LCD'nin açılmasını bekle */
+  lcd_write4(0x30); HAL_Delay(5);   /* "8-bit moddasın" x3: hangi durumda olursa olsun */
+  lcd_write4(0x30); HAL_Delay(1);   /* LCD'yi bilinen bir başlangıca getirir */
+  lcd_write4(0x30); HAL_Delay(1);
+  lcd_write4(0x20); HAL_Delay(1);   /* şimdi 4-bit moda geç */
+  lcd_cmd(0x28);                    /* 4-bit, 2 satır, 5x8 karakter */
+  lcd_cmd(0x0C);                    /* ekran açık, imleç kapalı */
+  lcd_cmd(0x06);                    /* her karakterden sonra imleç sağa */
+  lcd_cmd(0x01);                    /* temizle */
+}
+
+static void lcd_set_cursor(uint8_t col, uint8_t row)
+{
+  lcd_cmd(0x80 | (col + (row ? 0x40 : 0x00)));   /* 2. satır 0x40'tan başlar */
+}
+
+static void lcd_print(const char *s)
+{
+  while (*s) lcd_send((uint8_t)*s++, LCD_RS);
+}
+
 /* TIM6 her 1 ms'de bir taştığında HAL bu fonksiyonu çağırır (kesme içinde çalışır) */
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
@@ -301,6 +351,13 @@ int main(void)
     printf("RTC zamani gecerli, dokunulmadi\n");
   }
 
+  lcd_init();
+  lcd_set_cursor(0, 0);
+  lcd_print("Kara Kutu v0.1");
+  lcd_set_cursor(0, 1);
+  lcd_print("Basliyor...");
+  HAL_Delay(1000);
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -325,15 +382,27 @@ int main(void)
 	             (int32_t)x * 6 / 100, (int32_t)y * 6 / 100, (int32_t)z * 6 / 100);
 	    }
 
-	    if (msTicks - lastRtc >= 1000)          /* saniyede bir saati oku */
+	    if (msTicks - lastRtc >= 1000)          /* saniyede bir: saat + ivmeölçer -> konsol ve LCD */
 	    {
 	      lastRtc = msTicks;
-	      uint8_t t[7];                          /* 0x00..0x06: sn, dk, saat, gün adı, gün, ay, yıl */
+	      uint8_t t[7];
 	      if (HAL_I2C_Mem_Read(&hi2c3, 0x68 << 1, 0x00, I2C_MEMADD_SIZE_8BIT, t, 7, 10) == HAL_OK)
 	      {
-	        printf("RTC: 20%02d-%02d-%02d %02d:%02d:%02d\n",
-	               bcd2bin(t[6]), bcd2bin(t[5] & 0x1F), bcd2bin(t[4]),
-	               bcd2bin(t[2] & 0x3F), bcd2bin(t[1]), bcd2bin(t[0] & 0x7F));
+	        uint8_t ss = bcd2bin(t[0] & 0x7F), mi = bcd2bin(t[1]), hh = bcd2bin(t[2] & 0x3F);
+	        uint8_t dd = bcd2bin(t[4]), mo = bcd2bin(t[5] & 0x1F), yy = bcd2bin(t[6]);
+	        printf("RTC: 20%02d-%02d-%02d %02d:%02d:%02d\n", yy, mo, dd, hh, mi, ss);
+
+	        int16_t x, y, z;
+	        accel_read_xyz(&x, &y, &z);
+
+	        char line[24];                       /* LCD 16 karakter; bozuk veri gelirse taşmasın diye pay */                     /* 16 karakter + bitiş işareti */
+	        snprintf(line, sizeof line, "%02d/%02d   %02d:%02d:%02d", dd, mo, hh, mi, ss);
+	        lcd_set_cursor(0, 0);
+	        lcd_print(line);
+	        snprintf(line, sizeof line, "%5ld%5ld%5ld ",
+	                 (int32_t)x * 6 / 100, (int32_t)y * 6 / 100, (int32_t)z * 6 / 100);
+	        lcd_set_cursor(0, 1);
+	        lcd_print(line);
 	      }
 	      else
 	      {
