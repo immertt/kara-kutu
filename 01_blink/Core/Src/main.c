@@ -40,6 +40,8 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+SPI_HandleTypeDef hspi1;
+
 TIM_HandleTypeDef htim3;
 TIM_HandleTypeDef htim6;
 
@@ -61,6 +63,7 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_TIM6_Init(void);
 static void MX_TIM3_Init(void);
+static void MX_SPI1_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -90,6 +93,44 @@ static void buzzer_tone(uint32_t freqHz, uint16_t durationMs)
 static void buzzer_off(void)
 {
   __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 0);            /* %0 doluluk = sessiz */
+}
+
+/* İvmeölçerden tek bir register okur (SPI) */
+static uint8_t accel_read(uint8_t reg)
+{
+  uint8_t tx[2] = { 0x80 | reg, 0x00 };   /* 1. byte: okuma biti + adres, 2. byte: boş (cevap gelirken) */
+  uint8_t rx[2] = { 0 };
+
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_RESET);  /* çipi seç */
+  HAL_SPI_TransmitReceive(&hspi1, tx, rx, 2, 10);
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_SET);    /* bırak */
+
+  return rx[1];                             /* cevap 2. byte'ta gelir */
+}
+
+/* İvmeölçerin bir register'ına değer yazar */
+static void accel_write(uint8_t reg, uint8_t value)
+{
+  uint8_t tx[2] = { reg & 0x7F, value };    /* en üst bit 0 = yazma */
+
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_RESET);
+  HAL_SPI_Transmit(&hspi1, tx, 2, 10);
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_SET);
+}
+
+/* X, Y, Z ham değerlerini tek seferde okur (0x28..0x2D, 6 byte) */
+static void accel_read_xyz(int16_t *x, int16_t *y, int16_t *z)
+{
+  uint8_t tx[7] = { 0x80 | 0x28 };          /* okuma + başlangıç adresi, kalan 6 byte boş */
+  uint8_t rx[7] = { 0 };
+
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_RESET);
+  HAL_SPI_TransmitReceive(&hspi1, tx, rx, 7, 10);
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_SET);
+
+  *x = (int16_t)((rx[2] << 8) | rx[1]);     /* yüksek byte << 8 | düşük byte */
+  *y = (int16_t)((rx[4] << 8) | rx[3]);
+  *z = (int16_t)((rx[6] << 8) | rx[5]);
 }
 
 /* TIM6 her 1 ms'de bir taştığında HAL bu fonksiyonu çağırır (kesme içinde çalışır) */
@@ -175,6 +216,7 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM6_Init();
   MX_TIM3_Init();
+  MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
   HAL_GPIO_WritePin(GPIOD, leds[0], GPIO_PIN_SET);
   HAL_Delay(10);
@@ -188,6 +230,12 @@ int main(void)
   buzzer_tone(523, 150);  HAL_Delay(170);
   buzzer_tone(659, 150);  HAL_Delay(170);
   buzzer_tone(784, 250);
+
+  __HAL_SPI_ENABLE(&hspi1);   /* SPI'ı önceden aç: SCK boşta HIGH dursun (CPOL=High) */
+
+  printf("Ivmeolcer WHO_AM_I = 0x%02X\n", accel_read(0x0F));
+  accel_write(0x20, 0x6F);                  /* CTRL_REG4: 100 Hz, BDU, X/Y/Z açık */
+  uint32_t lastAccel = 0;
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -202,7 +250,15 @@ int main(void)
 	      buttonEvent = 0;
 	      printf("Butona basildi -> yon: %d, zaman: %lu ms\n", dir, msTicks);
 	    }
-	    HAL_Delay(2000);
+
+	    if (msTicks - lastAccel >= 200)         /* saniyede 5 kez yazdır */
+	    {
+	      lastAccel = msTicks;
+	      int16_t x, y, z;
+	      accel_read_xyz(&x, &y, &z);
+	      printf("X:%6ld  Y:%6ld  Z:%6ld mg\n",
+	             (int32_t)x * 6 / 100, (int32_t)y * 6 / 100, (int32_t)z * 6 / 100);
+	    }
   }
   /* USER CODE END 3 */
 }
@@ -250,6 +306,44 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief SPI1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI1_Init(void)
+{
+
+  /* USER CODE BEGIN SPI1_Init 0 */
+
+  /* USER CODE END SPI1_Init 0 */
+
+  /* USER CODE BEGIN SPI1_Init 1 */
+
+  /* USER CODE END SPI1_Init 1 */
+  /* SPI1 parameter configuration*/
+  hspi1.Instance = SPI1;
+  hspi1.Init.Mode = SPI_MODE_MASTER;
+  hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
+  hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
+  hspi1.Init.NSS = SPI_NSS_SOFT;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_16;
+  hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi1.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI1_Init 2 */
+
+  /* USER CODE END SPI1_Init 2 */
+
 }
 
 /**
@@ -360,7 +454,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(CS_I2C_SPI_GPIO_Port, CS_I2C_SPI_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(OTG_FS_PowerSwitchOn_GPIO_Port, OTG_FS_PowerSwitchOn_Pin, GPIO_PIN_SET);
@@ -404,14 +498,6 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   GPIO_InitStruct.Alternate = GPIO_AF6_SPI3;
   HAL_GPIO_Init(I2S3_WS_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pins : SPI1_SCK_Pin SPI1_MISO_Pin SPI1_MOSI_Pin */
-  GPIO_InitStruct.Pin = SPI1_SCK_Pin|SPI1_MISO_Pin|SPI1_MOSI_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.Alternate = GPIO_AF5_SPI1;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BOOT1_Pin */
   GPIO_InitStruct.Pin = BOOT1_Pin;
