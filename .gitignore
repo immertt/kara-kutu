@@ -1,0 +1,13 @@
+# CubeIDE'nin bu bilgisayara özel çalışma alanı ayarları
+.metadata/
+
+# Derleme çıktıları (her derlemede yeniden oluşur)
+**/Debug/
+**/Release/
+*.o
+*.d
+*.elf
+*.map
+*.list
+*.su
+*.cyclo
