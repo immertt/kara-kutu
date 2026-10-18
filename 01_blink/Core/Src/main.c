@@ -59,6 +59,7 @@ static volatile uint8_t buttonEvent = 0;   /* ISR bayrağı kaldırır, main ind
 static volatile uint32_t msTicks = 0;      /* kaç kesme geldi = kaç ms geçti */
 static volatile uint16_t beepMs = 0;       /* bip sesinin bitmesine kalan ms */
 
+static volatile uint32_t vibEdges = 0;     /* titreşim pininde sayılan kenar sayısı */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -270,6 +271,15 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
   }
 }
 
+/* Herhangi bir EXTI pini değiştiğinde HAL bu fonksiyonu çağırır (kesme içinde) */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == GPIO_PIN_12)
+  {
+    vibEdges++;                            /* sadece say: ISR kısa olmalı */
+  }
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -336,6 +346,8 @@ int main(void)
   }
   uint32_t lastRtc = 0;
 
+  uint32_t lastVib = 0;
+
   /* Saat geçerli mi? Durum register'ı 0x0F, bit 7 = OSF */
   uint8_t status = 0;
   HAL_I2C_Mem_Read(&hi2c3, 0x68 << 1, 0x0F, I2C_MEMADD_SIZE_8BIT, &status, 1, 10);
@@ -366,7 +378,7 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-	    /* USER CODE BEGIN 3 */
+    /* USER CODE BEGIN 3 */
 	    if (buttonEvent)
 	    {
 	      buttonEvent = 0;
@@ -395,7 +407,7 @@ int main(void)
 	        int16_t x, y, z;
 	        accel_read_xyz(&x, &y, &z);
 
-	        char line[24];                       /* LCD 16 karakter; bozuk veri gelirse taşmasın diye pay */                     /* 16 karakter + bitiş işareti */
+	        char line[24];   /* LCD 16 karakter; ... */   /* 16 karakter + bitiş işareti */
 	        snprintf(line, sizeof line, "%02d/%02d   %02d:%02d:%02d", dd, mo, hh, mi, ss);
 	        lcd_set_cursor(0, 0);
 	        lcd_print(line);
@@ -409,8 +421,27 @@ int main(void)
 	        printf("RTC okunamadi\n");
 	      }
 	    }
+
+	    if (msTicks - lastVib >= 200)           /* her 200 ms'de titreşimi değerlendir */
+	    {
+	      lastVib = msTicks;
+
+	      __disable_irq();                      /* kritik bölge: kesmeler bir anlık kapalı */
+	      uint32_t n = vibEdges;
+	      vibEdges = 0;
+	      __enable_irq();
+
+	      if (n > 0)
+	      {
+	        printf("Titresim! %lu kenar / 200 ms\n", n);
+	        if (n >= 4)
+	        {
+	          buzzer_tone(3000, 30);            /* güçlü sarsıntıda kısa uyarı */
+	        }
+	      }
+	    }
 	  }
-	  /* USER CODE END 3 */
+  /* USER CODE END 3 */
 }
 
 /**
@@ -697,6 +728,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Alternate = GPIO_AF5_SPI2;
   HAL_GPIO_Init(CLK_IN_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : PB12 */
+  GPIO_InitStruct.Pin = GPIO_PIN_12;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
   /*Configure GPIO pins : LD4_Pin LD3_Pin LD5_Pin LD6_Pin
                            Audio_RST_Pin */
   GPIO_InitStruct.Pin = LD4_Pin|LD3_Pin|LD5_Pin|LD6_Pin
@@ -747,6 +784,10 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_EVT_RISING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(MEMS_INT2_GPIO_Port, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
