@@ -509,6 +509,133 @@ static void test_ekle(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* RASTGELE KESİNTİ TESTİ
+ *
+ * "Denetçi" (t_denetle) flash'ı KKFS'nin kodunu KULLANMADAN tarar: geçerli segmentleri
+ * segment_sira'ya göre sıralar ve içlerindeki geçerli kayıtların sıra numaralarını toplar.
+ * Her kaydın verisi sıra numarasından türetildiği için (t_veri_*) verinin doğruluğu da kontrol edilir. */
+
+#define RK_SEKTOR      6u                         /* süper blok + 5 segment: sık sık başa sarsın */
+#define RK_SEGMENT     (RK_SEKTOR - 1u)
+#define RK_MAKS_KAYIT  (RK_SEGMENT * 127u)
+
+static int16_t  t_veri_ax(uint32_t sira) { return (int16_t)(sira & 0x7FFF); }
+static uint32_t t_veri_zaman(uint32_t sira) { return 1792000000u + sira * 7u; }
+
+typedef struct {
+    uint32_t sira[RK_MAKS_KAYIT];
+    uint32_t adet;
+    uint32_t segment_adedi; /* bu formatlamaya ait geçerli segment sayısı */
+    int      sirali;      /* sıra numaraları kesin artan mı */
+    int      veri_dogru;  /* her kaydın verisi sıra numarasıyla tutarlı mı */
+} t_denetim_t;
+
+static void t_denetle(const kk_flash_t *f, uint32_t format_kimligi, t_denetim_t *d)
+{
+    uint32_t sektorler[RK_SEKTOR], siralar[RK_SEKTOR], n = 0;
+
+    d->adet = 0; d->sirali = 1; d->veri_dogru = 1;
+
+    for (uint32_t s = 1; s < f->sector_count; s++) {
+        kkfs_segment_baslik_t b = t_baslik_oku(f, s);
+        if (b.sihir == KKFS_SIHIR && b.format_kimligi == format_kimligi &&
+            b.crc32 == kk_crc32(&b, offsetof(kkfs_segment_baslik_t, crc32))) {
+            /* segment_sira'ya göre sıralı yerleştir (eklemeli sıralama, en fazla 5 eleman) */
+            uint32_t i = n++;
+            while (i > 0 && siralar[i - 1] > b.segment_sira) {
+                siralar[i] = siralar[i - 1]; sektorler[i] = sektorler[i - 1]; i--;
+            }
+            siralar[i] = b.segment_sira; sektorler[i] = s;
+        }
+    }
+    d->segment_adedi = n;
+
+    for (uint32_t i = 0; i < n; i++) {
+        for (uint32_t y = 0; y < 127; y++) {
+            kk_kayit_t k = t_kayit_oku(f, sektorler[i], y);
+            if (!kk_kayit_gecerli(&k)) continue;
+            if (d->adet > 0 && k.sira_no <= d->sira[d->adet - 1]) d->sirali = 0;
+            if (k.ax != t_veri_ax(k.sira_no) || k.zaman_s != t_veri_zaman(k.sira_no)) d->veri_dogru = 0;
+            if (d->adet < RK_MAKS_KAYIT) d->sira[d->adet++] = k.sira_no;
+        }
+    }
+}
+
+static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
+{
+    static t_denetim_t d;              /* büyük yapı: yığın (stack) yerine statik bellekte */
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs;
+    uint32_t rng = tohum;
+    uint32_t onaylanan = 0;            /* KK_OK dönen en son kaydın sıra numarası */
+    uint32_t toplam_yazilan = 0, atlanan_toplam = 0;
+    unsigned ihlal_k1 = 0, ihlal_k2 = 0, ihlal_k3 = 0, ihlal_k4 = 0;
+
+    printf("[Rastgele kesinti: %lu tur, tohum %lu]\n", (unsigned long)tur_sayisi, (unsigned long)tohum);
+    flash_sim_olustur(&sim, RK_SEKTOR, tohum);
+    kkfs_format(f, T_FMT);
+
+    for (uint32_t tur = 0; tur < tur_sayisi; tur++) {
+        /* Açılış */
+        if (kkfs_mount(&fs, f) != KK_OK) { ihlal_k1++; break; }
+        atlanan_toplam += fs.atlanan_yuva;
+
+        /* Denetim: K2, K3, K4 */
+        t_denetle(f, T_FMT, &d);
+        if (!d.sirali || !d.veri_dogru) ihlal_k3++;
+        {
+            uint32_t en_buyuk = d.adet ? d.sira[d.adet - 1] : 0;
+            uint32_t beklenen_segment = fs.segment_sira < RK_SEGMENT - 1 ? fs.segment_sira : RK_SEGMENT - 1;
+            int k2 = 1;
+
+            if (fs.sonraki_sira_no != en_buyuk + 1) ihlal_k4++;
+
+            if (en_buyuk < onaylanan) k2 = 0;                       /* (a) son onaylanan kayıt yerinde */
+            for (uint32_t i = 1; i < d.adet; i++) {                  /* (b) numaralarda boşluk yok      */
+                if (d.sira[i] != d.sira[i - 1] + 1) k2 = 0;
+            }
+            if (d.segment_adedi < beklenen_segment) k2 = 0;          /* (c) erken silinen segment yok   */
+            if (!k2) ihlal_k2++;
+        }
+        if (fs.sonraki_sira_no > onaylanan + 1) {
+            onaylanan = fs.sonraki_sira_no - 1;    /* kesintide yazılıp KK_OK'u dönemeyen kayıt da kalıcı olmuş olabilir */
+        }
+
+        /* Rastgele bir süre sonra elektriği kes: 0..9999 iş birimi (~0..300 kayıt) */
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        flash_sim_kes(&sim, (int32_t)(rng % 10000u));
+
+        /* Elektrik gidene kadar kayıt yaz */
+        for (;;) {
+            kk_kayit_t k;
+            uint32_t beklenen = fs.sonraki_sira_no;
+            memset(&k, 0, sizeof(k));
+            k.tip     = KK_TIP_ORNEK;
+            k.ax      = t_veri_ax(beklenen);
+            k.zaman_s = t_veri_zaman(beklenen);
+            k.isik    = (uint16_t)tur;   /* her turda farklı: kesintiden sonra aynı sıra no'lu kayıt
+                                            tekrar yazılırken içeriği yarım kalandan FARKLI olsun
+                                            (gerçekte sensör değerleri de farklı olurdu) */
+            if (kkfs_ekle(&fs, &k) != KK_OK) break;
+            onaylanan = k.sira_no;
+            toplam_yazilan++;
+        }
+        flash_sim_elektrik_ver(&sim);
+    }
+
+    printf("  %lu kesinti, %lu kayit onaylandi, %lu segment acildi, %lu yarim kayit atlandi\n",
+           (unsigned long)tur_sayisi, (unsigned long)toplam_yazilan,
+           (unsigned long)fs.segment_sira, (unsigned long)atlanan_toplam);
+    printf("  ihlaller: K1=%u K2=%u K3=%u K4=%u\n", ihlal_k1, ihlal_k2, ihlal_k3, ihlal_k4);
+    KONTROL(ihlal_k1 == 0);
+    KONTROL(ihlal_k2 == 0);
+    KONTROL(ihlal_k3 == 0);
+    KONTROL(ihlal_k4 == 0);
+    flash_sim_yok_et(&sim);
+}
+
+/* ------------------------------------------------------------------ */
 int main(void)
 {
     printf("=== KKFS PC testleri ===\n");
@@ -520,6 +647,7 @@ int main(void)
     test_format();
     test_mount();
     test_ekle();
+    test_rastgele_kesinti(10000u, 2026u);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
     return kalan == 0 ? 0 : 1;
