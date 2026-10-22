@@ -9,6 +9,7 @@
 #include "kk_flash.h"
 #include "kk_crc32.h"
 #include "kk_kayit.h"
+#include "kkfs.h"
 #include "flash_sim.h"
 
 static unsigned gecen = 0, kalan = 0;
@@ -161,6 +162,203 @@ static void test_kesinti_silme(void)
 }
 
 /* ------------------------------------------------------------------ */
+static void test_format(void)
+{
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_superblok_t sb;
+    uint8_t cop[8] = { 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0 };
+
+    printf("[kkfs_format]\n");
+    flash_sim_olustur(&sim, 64, 7);
+
+    /* Sektör 0'da eski bir "çöp" olsun: format onu silip temiz bir süper blok yazmalı */
+    f->prog(f, 0, cop, sizeof(cop));
+
+    KONTROL(kkfs_format(f, 0xCAFE0001u) == KK_OK);
+
+    KONTROL(f->read(f, 0, &sb, sizeof(sb)) == KK_OK);
+    KONTROL(sb.sihir          == KKFS_SIHIR);
+    KONTROL(sb.surum          == KKFS_SURUM);
+    KONTROL(sb.sektor_boyutu  == 4096);
+    KONTROL(sb.sektor_sayisi  == 64);
+    KONTROL(sb.format_kimligi == 0xCAFE0001u);
+    KONTROL(sb.ayrilmis       == 0);
+    KONTROL(sb.ayrilmis2      == 0xFFFFFFFFu);
+    KONTROL(sb.crc32 == kk_crc32(&sb, offsetof(kkfs_superblok_t, crc32)));
+
+    KONTROL(sim.silme_sayisi[0] == 1);       /* sektör 0 bir kez silindi       */
+    KONTROL(sim.silme_sayisi[1] == 0);       /* segmentlere DOKUNULMADI        */
+    KONTROL(sim.silme_sayisi[63] == 0);
+    flash_sim_yok_et(&sim);
+
+    /* Geçersiz parametreler */
+    KONTROL(kkfs_format(NULL, 1) == KK_ERR_ARG);
+    flash_sim_olustur(&sim, 2, 7);           /* süper blok + tek segment: dairesel log için yetersiz */
+    KONTROL(kkfs_format(f, 1) == KK_ERR_ARG);
+    flash_sim_yok_et(&sim);
+
+    /* Flash hatası geri bildirilmeli: elektrik format sırasında giderse KK_ERR_POWER dönmeli */
+    flash_sim_olustur(&sim, 64, 7);
+    flash_sim_kes(&sim, 266);                /* silme (256 birim) biter, süper bloğun 10. byte'ında elektrik gider */
+    KONTROL(kkfs_format(f, 1) == KK_ERR_POWER);
+    flash_sim_yok_et(&sim);
+}
+
+/* ------------------------------------------------------------------ */
+/* Mount testleri için yardımcılar: flash'a elle segment başlığı ve kayıt yazar
+ * (kkfs_ekle henüz yokken, mount'un farklı durumlara verdiği tepkiyi sınamak için) */
+#define T_FMT  0xCAFE0001u
+
+static void t_segment_yaz(const kk_flash_t *f, uint32_t sektor, uint32_t segment_sira,
+                          uint32_t format_kimligi, uint32_t ilk_sira_no, uint8_t durum)
+{
+    kkfs_segment_baslik_t b;
+    memset(&b, 0, sizeof(b));
+    b.sihir          = KKFS_SIHIR;
+    b.segment_sira   = segment_sira;
+    b.silme_sayisi   = 1;
+    b.ilk_sira_no    = ilk_sira_no;
+    b.format_kimligi = format_kimligi;
+    b.crc32          = kk_crc32(&b, offsetof(kkfs_segment_baslik_t, crc32));
+    b.durum          = durum;
+    memset(b.ayrilmis, 0xFF, sizeof(b.ayrilmis));
+    f->erase(f, sektor);
+    f->prog(f, sektor * 4096, &b, sizeof(b));
+}
+
+static int t_kayit_yaz(const kk_flash_t *f, uint32_t sektor, uint32_t yuva, uint32_t sira_no)
+{
+    kk_kayit_t k = ornek_kayit(sira_no);
+    return f->prog(f, sektor * 4096 + KKFS_BASLIK_BOYUT + yuva * KK_KAYIT_BOYUT, &k, sizeof(k));
+}
+
+static void t_dolu_segment(const kk_flash_t *f, uint32_t sektor, uint32_t segment_sira, uint32_t ilk_sira_no)
+{
+    t_segment_yaz(f, sektor, segment_sira, T_FMT, ilk_sira_no, KKFS_DURUM_ACIK);
+    for (uint32_t y = 0; y < 127; y++) {
+        t_kayit_yaz(f, sektor, y, ilk_sira_no + y);
+    }
+}
+
+#define YUVA_OFSETI(n)  (KKFS_BASLIK_BOYUT + (n) * KK_KAYIT_BOYUT)
+
+static void test_mount(void)
+{
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs;
+    kkfs_superblok_t sb;
+
+    printf("[kkfs_mount]\n");
+
+    /* 1) Hiç formatlanmamış flash -> KK_ERR_CORRUPT */
+    flash_sim_olustur(&sim, 16, 11);
+    KONTROL(kkfs_mount(&fs, f) == KK_ERR_CORRUPT);
+
+    /* 2) Yeni formatlanmış, hiç segment yok */
+    kkfs_format(f, T_FMT);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.takili == 1);
+    KONTROL(fs.format_kimligi == T_FMT);
+    KONTROL(fs.aktif_sektor == 0);
+    KONTROL(fs.yazma_ofseti == 4096);
+    KONTROL(fs.segment_sira == 0);
+    KONTROL(fs.sonraki_sira_no == 1);
+
+    /* 3) Dolu bir segment + yarı dolu ikinci segment: yazma konumu ikincinin 10. yuvası */
+    t_dolu_segment(f, 1, 1, 1);                           /* kayıt 1..127 */
+    t_segment_yaz(f, 2, 2, T_FMT, 128, KKFS_DURUM_ACIK);
+    for (uint32_t y = 0; y < 10; y++) t_kayit_yaz(f, 2, y, 128 + y);   /* kayıt 128..137 */
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 2);
+    KONTROL(fs.segment_sira == 2);
+    KONTROL(fs.yazma_ofseti == YUVA_OFSETI(10));
+    KONTROL(fs.sonraki_sira_no == 138);
+    KONTROL(fs.atlanan_yuva == 0);
+
+    /* 4) Eski bir formatlamadan kalan, sırası daha büyük segment yok sayılmalı */
+    t_segment_yaz(f, 9, 99, 0xDEAD0000u, 5000, KKFS_DURUM_ACIK);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 2);
+
+    /* 5) Yuva 10 yazılırken elektrik kesildi: yarım kayıt atlanmalı, yazma yuva 11'den devam etmeli */
+    flash_sim_kes(&sim, 12);
+    KONTROL(t_kayit_yaz(f, 2, 10, 138) == KK_ERR_POWER);
+    flash_sim_elektrik_ver(&sim);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.yazma_ofseti == YUVA_OFSETI(11));
+    KONTROL(fs.sonraki_sira_no == 138);                   /* yarım kayıt sayılmaz */
+    KONTROL(fs.atlanan_yuva == 1);
+
+    /* 6) Bozuk yuvadan sonra yazılmış geçerli kayıtlar da okunmalı */
+    t_kayit_yaz(f, 2, 11, 138);
+    t_kayit_yaz(f, 2, 12, 139);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.yazma_ofseti == YUVA_OFSETI(13));
+    KONTROL(fs.sonraki_sira_no == 140);
+    KONTROL(fs.atlanan_yuva == 1);
+
+    /* 7) Yeni segmentin başlığı yazılırken elektrik kesildi: o segment yok sayılmalı */
+    f->erase(f, 3);
+    flash_sim_kes(&sim, 20);
+    {
+        kkfs_segment_baslik_t b;
+        memset(&b, 0, sizeof(b));
+        b.sihir = KKFS_SIHIR; b.segment_sira = 3; b.format_kimligi = T_FMT; b.ilk_sira_no = 140;
+        b.crc32 = kk_crc32(&b, offsetof(kkfs_segment_baslik_t, crc32));
+        b.durum = KKFS_DURUM_ACIK; memset(b.ayrilmis, 0xFF, 3);
+        KONTROL(f->prog(f, 3 * 4096, &b, sizeof(b)) == KK_ERR_POWER);
+    }
+    flash_sim_elektrik_ver(&sim);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 2);
+    KONTROL(fs.sonraki_sira_no == 140);
+    flash_sim_yok_et(&sim);
+
+    /* 8) En yeni segmentin hiç kaydı yok: sıra numarası başlıktaki ilk_sira_no'dan devam etmeli */
+    flash_sim_olustur(&sim, 16, 12);
+    kkfs_format(f, T_FMT);
+    t_dolu_segment(f, 1, 1, 1);
+    t_segment_yaz(f, 2, 2, T_FMT, 128, KKFS_DURUM_ACIK);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 2);
+    KONTROL(fs.yazma_ofseti == YUVA_OFSETI(0));
+    KONTROL(fs.sonraki_sira_no == 128);
+
+    /* 9) Segment tamamen dolu ama başlığı hâlâ "açık" (dolu işareti yazılamadan elektrik gitti) */
+    for (uint32_t y = 0; y < 127; y++) t_kayit_yaz(f, 2, y, 128 + y);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 2);
+    KONTROL(fs.yazma_ofseti == 4096);                     /* boş yuva yok = dolu */
+    KONTROL(fs.sonraki_sira_no == 255);
+    flash_sim_yok_et(&sim);
+
+    /* 10) Dairesel log başa sarmış: en yeni segment en küçük sektör numarasında olabilir */
+    flash_sim_olustur(&sim, 16, 13);
+    kkfs_format(f, T_FMT);
+    t_dolu_segment(f, 14, 9, 1000);
+    t_dolu_segment(f, 15, 10, 1127);
+    t_segment_yaz(f, 1, 11, T_FMT, 1254, KKFS_DURUM_ACIK);
+    for (uint32_t y = 0; y < 3; y++) t_kayit_yaz(f, 1, y, 1254 + y);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 1);
+    KONTROL(fs.segment_sira == 11);
+    KONTROL(fs.sonraki_sira_no == 1257);
+
+    /* 11) Süper blok bozuk ya da farklı boyutlu bir flash'a ait -> KK_ERR_CORRUPT */
+    f->read(f, 0, &sb, sizeof(sb));
+    sb.sektor_sayisi = 32;
+    sb.crc32 = kk_crc32(&sb, offsetof(kkfs_superblok_t, crc32));
+    f->erase(f, 0);
+    f->prog(f, 0, &sb, sizeof(sb));
+    KONTROL(kkfs_mount(&fs, f) == KK_ERR_CORRUPT);         /* CRC doğru ama boyut uyuşmuyor */
+    flash_sim_yok_et(&sim);
+
+    KONTROL(kkfs_mount(NULL, f) == KK_ERR_ARG);
+}
+
+/* ------------------------------------------------------------------ */
 int main(void)
 {
     printf("=== KKFS PC testleri ===\n");
@@ -169,6 +367,8 @@ int main(void)
     test_kayit();
     test_kesinti_yazma();
     test_kesinti_silme();
+    test_format();
+    test_mount();
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
     return kalan == 0 ? 0 : 1;

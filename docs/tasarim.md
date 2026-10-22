@@ -201,7 +201,10 @@ bir kısmı `0xFF` kalmış olur. CRC tutmayan kayıt **yok sayılır** (G4).
 ```
 
 - **Süper blok (sektör 0):** Yalnızca formatlamada bir kez yazılır: sihirli sayı `"KKFS"`,
-  sürüm, sektör boyutu/sayısı, format tarihi. Açılışta "bu flash KKFS mi?" sorusunu cevaplar.
+  sürüm, sektör boyutu/sayısı, **format kimliği**, CRC32. Açılışta "bu flash KKFS mi?" sorusunu cevaplar.
+- **Formatlama yalnızca sektör 0'ı siler.** Tüm flash'ı silmek ~92 s sürerdi (2048 × 45 ms) ve gereksizdir,
+  çünkü her segment kullanılmadan hemen önce zaten silinir. Eski formatlamadan kalan segmentler,
+  başlıklarındaki `format_kimligi` süper bloktakiyle uyuşmadığı için açılışta yok sayılır.
 - **Segment = 1 sektör (4 KB):** 32 B başlık + **127 kayıt**.
 
 ### 7.2 Segment başlığı (32 B)
@@ -213,7 +216,7 @@ bir kısmı `0xFF` kalmış olur. CRC tutmayan kayıt **yok sayılır** (G4).
 | 8 | 4 | `silme_sayisi` | Bu sektör kaç kez silindi → **yıpranma ölçümü** |
 | 12 | 4 | `ilk_zaman_s` | Segmentin ilk kaydının zamanı → **zaman indeksi** |
 | 16 | 4 | `ilk_sira_no` | Segmentin ilk kaydının sıra numarası |
-| 20 | 4 | — | Ayrılmış |
+| 20 | 4 | `format_kimligi` | Süper bloktaki kimlikle aynı olmalı; değilse segment **eski bir formatlamadan** kalmıştır ve yok sayılır |
 | 24 | 4 | `crc32` | Ofset 0–23'ün CRC32'si |
 | 28 | 1 | `durum` | `0xFF` boş → `0x7F` açık → `0x3F` dolu (**yalnızca bit düşürülerek** değişir) |
 | 29 | 3 | — | `0xFF` |
@@ -364,3 +367,4 @@ bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
 |---|---|---|
 | v0.1 | 2026-10-22 | İlk taslak |
 | v0.2 | 2026-10-22 | Bölüm 9: klasör yapısı gerçek düzene göre güncellendi (`kkfs/` + `kara_kutu/`) |
+| v0.3 | 2026-10-22 | Bölüm 7: `format_kimligi` eklendi; formatlama yalnızca sektör 0'ı siler |
