@@ -15,6 +15,12 @@ static uint32_t sektor_adresi(const kk_flash_t *flash, uint32_t sektor)
     return sektor * flash->sector_size;
 }
 
+/* Dairesel logda bir sonraki segment sektörü: 1, 2, ..., N-1, 1, 2, ...  (0 -> 1) */
+static uint32_t sonraki_sektor(const kk_flash_t *flash, uint32_t sektor)
+{
+    return (sektor % (flash->sector_count - 1)) + 1;
+}
+
 /* Süper bloğu okur ve bu flash'a ait geçerli bir KKFS süper bloğu mu diye kontrol eder */
 static int superblok_oku(const kk_flash_t *flash, kkfs_superblok_t *sb)
 {
@@ -77,6 +83,7 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
     kkfs_segment_baslik_t b;
     kkfs_segment_baslik_t en_yeni;
     uint32_t en_yeni_sektor = 0;          /* 0 = henüz bulunamadı (sektör 0 süper blok, segment olamaz) */
+    uint32_t en_eski_sira = 0;
     int rc;
 
     if (fs == NULL || flash == NULL) {
@@ -93,7 +100,7 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
     }
     fs->format_kimligi = sb.format_kimligi;
 
-    /* 2) Tüm segment başlıklarını tara: geçerli olanlar arasında segment_sira'sı en büyük olanı bul */
+    /* 2) Tüm segment başlıklarını tara: en yeni (en büyük sıra) ve en eski (en küçük sıra) segmenti bul */
     for (uint32_t s = 1; s < flash->sector_count; s++) {
         rc = flash->read(flash, sektor_adresi(flash, s), &b, sizeof(b));
         if (rc != KK_OK) {
@@ -106,6 +113,10 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
             en_yeni = b;
             en_yeni_sektor = s;
         }
+        if (fs->en_eski_sektor == 0 || b.segment_sira < en_eski_sira) {
+            en_eski_sira = b.segment_sira;
+            fs->en_eski_sektor = s;
+        }
     }
 
     /* 3) Hiç segment yok: flash yeni formatlanmış. İlk kayıt eklenirken segment açılacak. */
@@ -114,9 +125,13 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
         fs->yazma_ofseti    = flash->sector_size;   /* "dolu" gibi davran: yeni segment açılsın */
         fs->segment_sira    = 0;
         fs->sonraki_sira_no = 1;
+        fs->segment_adedi   = 0;
         fs->takili          = 1;
         return KK_OK;
     }
+
+    /* Segment sıraları kesintisizdir: en eskiden en yeniye kadar hepsi geçerli */
+    fs->segment_adedi = en_yeni.segment_sira - en_eski_sira + 1;
 
     /* 4) En yeni segmentin yuvalarını baştan tara: ilk BOŞ yuva = yazma konumu */
     fs->aktif_sektor    = en_yeni_sektor;
@@ -159,8 +174,8 @@ static int yeni_segment_ac(kkfs_t *fs, uint32_t ilk_zaman_s)
     uint32_t silme_sayisi = 1;
     int rc;
 
-    /* 1) Hedef sektör: bir sonraki; sona gelindiyse başa (1'e) dön. aktif 0 (hiç yok) ise 1. */
-    hedef = (fs->aktif_sektor % (flash->sector_count - 1)) + 1;
+    /* 1) Hedef sektör: dairesel logda bir sonraki (aktif 0 ise, yani hiç segment yoksa: 1) */
+    hedef = sonraki_sektor(flash, fs->aktif_sektor);
 
     /* 2) Eski başlıktan silme sayısını devral (fiziksel yıpranma; format kimliğinden bağımsız) */
     rc = flash->read(flash, sektor_adresi(flash, hedef), &eski, sizeof(eski));
@@ -196,6 +211,14 @@ static int yeni_segment_ac(kkfs_t *fs, uint32_t ilk_zaman_s)
     }
 
     /* 5) RAM'deki durumu güncelle (yalnızca flash işlemleri başarılı olduysa) */
+    if (fs->segment_adedi == 0) {
+        fs->en_eski_sektor = hedef;                     /* ilk segment */
+        fs->segment_adedi  = 1;
+    } else if (hedef == fs->en_eski_sektor) {
+        fs->en_eski_sektor = sonraki_sektor(flash, hedef);  /* en eski segment silindi */
+    } else {
+        fs->segment_adedi++;                            /* boş bir sektör kullanıldı */
+    }
     fs->aktif_sektor = hedef;
     fs->segment_sira = yeni.segment_sira;
     fs->yazma_ofseti = KKFS_BASLIK_BOYUT;
@@ -248,4 +271,111 @@ int kkfs_ekle(kkfs_t *fs, kk_kayit_t *k)
         }
     }
     return KK_OK;
+}
+
+/* ================================================================== */
+/*  Okuma: kkfs_okuyucu_ac + kkfs_sonraki                              */
+/* ================================================================== */
+
+/* En eskiden itibaren indeks'inci segmentin sektörü (0 = en eski) */
+static uint32_t indeksten_sektor(const kkfs_t *fs, uint32_t indeks)
+{
+    uint32_t segment_alani = fs->flash->sector_count - 1;
+    return ((fs->en_eski_sektor - 1 + indeks) % segment_alani) + 1;
+}
+
+int kkfs_okuyucu_ac(const kkfs_t *fs, kkfs_okuyucu_t *o, uint32_t bas_s, uint32_t bit_s)
+{
+    const kk_flash_t *flash;
+    uint32_t alt, ust, bulunan = 0;
+
+    if (fs == NULL || o == NULL || !fs->takili) {
+        return KK_ERR_ARG;
+    }
+    flash = fs->flash;
+
+    memset(o, 0, sizeof(*o));
+    o->fs    = fs;
+    o->bas_s = bas_s;
+    o->bit_s = bit_s;
+    o->ofs   = KKFS_BASLIK_BOYUT;
+
+    if (fs->segment_adedi == 0) {
+        o->bitti = 1;                                  /* hiç kayıt yok */
+        return KK_OK;
+    }
+
+    /* İkili arama: ilk_zaman_s <= bas_s olan EN SON segment.
+     * Aranan zamandaki kayıt o segmentte (ya da sonrakilerde) başlar.
+     * Hiçbiri yoksa (bas_s her şeyden önce) en eski segmentten (indeks 0) başlanır. */
+    alt = 0;
+    ust = fs->segment_adedi - 1;
+    while (alt <= ust) {
+        uint32_t orta = alt + (ust - alt) / 2;         /* (alt+ust)/2 taşabilir, bu yazım taşmaz */
+        kkfs_segment_baslik_t b;
+        int rc = flash->read(flash, sektor_adresi(flash, indeksten_sektor(fs, orta)), &b, sizeof(b));
+        if (rc != KK_OK) {
+            return rc;
+        }
+        o->baslik_okuma++;
+        if (b.ilk_zaman_s <= bas_s) {
+            bulunan = orta;                            /* aday; daha sonrası da olabilir: sağa bak */
+            alt = orta + 1;
+        } else {
+            if (orta == 0) {
+                break;                                 /* uint32_t'de 0 - 1 taşar: dur */
+            }
+            ust = orta - 1;                            /* bu segment çok yeni: sola bak */
+        }
+    }
+    o->sektor = indeksten_sektor(fs, bulunan);
+    return KK_OK;
+}
+
+int kkfs_sonraki(kkfs_okuyucu_t *o, kk_kayit_t *k)
+{
+    const kkfs_t *fs;
+    const kk_flash_t *flash;
+    int rc;
+
+    if (o == NULL || k == NULL || o->fs == NULL) {
+        return KK_ERR_ARG;
+    }
+    fs = o->fs;
+    flash = fs->flash;
+
+    while (!o->bitti) {
+        int aktif_segmentte = (o->sektor == fs->aktif_sektor);
+        uint32_t son = aktif_segmentte ? fs->yazma_ofseti : flash->sector_size;
+
+        /* Segmentin sonuna gelindi mi? */
+        if (o->ofs + KK_KAYIT_BOYUT > son) {
+            if (aktif_segmentte) {
+                o->bitti = 1;                          /* en yeni segment de bitti: kayıt kalmadı */
+                break;
+            }
+            o->sektor = sonraki_sektor(flash, o->sektor);
+            o->ofs = KKFS_BASLIK_BOYUT;
+            continue;
+        }
+
+        rc = flash->read(flash, sektor_adresi(flash, o->sektor) + o->ofs, k, sizeof(*k));
+        if (rc != KK_OK) {
+            return rc;
+        }
+        o->ofs += KK_KAYIT_BOYUT;
+
+        if (!kk_kayit_gecerli(k)) {
+            continue;                                  /* yarım yazılmış yuva: atla */
+        }
+        if (k->zaman_s < o->bas_s) {
+            continue;                                  /* aralığın başından önce: atla */
+        }
+        if (k->zaman_s > o->bit_s) {
+            o->bitti = 1;                              /* aralığın sonu geçildi: sonrakiler daha da yeni */
+            break;
+        }
+        return KK_OK;
+    }
+    return KKFS_BITTI;
 }

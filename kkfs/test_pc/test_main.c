@@ -509,6 +509,131 @@ static void test_ekle(void)
 }
 
 /* ------------------------------------------------------------------ */
+static int t_ekle_zaman(kkfs_t *fs, uint32_t zaman_s)
+{
+    kk_kayit_t k;
+    memset(&k, 0, sizeof(k));
+    k.tip = KK_TIP_ORNEK;
+    k.zaman_s = zaman_s;
+    return kkfs_ekle(fs, &k);
+}
+
+/* Okuyucuyla aralıktaki kayıtları sayar; ilk/son sıra no ve sıranın kesintisiz olup olmadığını döndürür */
+static uint32_t t_oku_say(const kkfs_t *fs, uint32_t bas, uint32_t bit,
+                          uint32_t *ilk, uint32_t *son, int *kesintisiz, kkfs_okuyucu_t *o_cikti)
+{
+    kkfs_okuyucu_t o;
+    kk_kayit_t k;
+    uint32_t adet = 0;
+    *kesintisiz = 1; *ilk = 0; *son = 0;
+    if (kkfs_okuyucu_ac(fs, &o, bas, bit) != KK_OK) return 0xFFFFFFFFu;
+    while (kkfs_sonraki(&o, &k) == KK_OK) {
+        if (adet == 0) *ilk = k.sira_no;
+        else if (k.sira_no != *son + 1) *kesintisiz = 0;
+        *son = k.sira_no;
+        adet++;
+    }
+    if (o_cikti) *o_cikti = o;
+    return adet;
+}
+
+static void test_okuma(void)
+{
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs, fs2;
+    kkfs_okuyucu_t o;
+    kk_kayit_t k;
+    uint32_t ilk, son, adet;
+    int kesintisiz, hepsi_ok;
+
+    printf("[Okuma ve zaman sorgusu]\n");
+
+    /* 1) Boş dosya sistemi: okunacak kayıt yok */
+    flash_sim_olustur(&sim, 16, 31);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    KONTROL(fs.segment_adedi == 0 && fs.en_eski_sektor == 0);
+    KONTROL(kkfs_okuyucu_ac(&fs, &o, 0, 0xFFFFFFFFu) == KK_OK);
+    KONTROL(kkfs_sonraki(&o, &k) == KKFS_BITTI);
+
+    /* 2) 300 kayıt: hepsi sırayla, eksiksiz okunmalı */
+    hepsi_ok = 1;
+    for (uint32_t i = 0; i < 300; i++) if (t_ekle_zaman(&fs, 1000 + i) != KK_OK) hepsi_ok = 0;
+    KONTROL(hepsi_ok);
+    KONTROL(fs.segment_adedi == 3 && fs.en_eski_sektor == 1);
+    adet = t_oku_say(&fs, 0, 0xFFFFFFFFu, &ilk, &son, &kesintisiz, NULL);
+    KONTROL(adet == 300 && ilk == 1 && son == 300 && kesintisiz);
+
+    /* Mount, en eski segmenti ve segment sayısını aynı şekilde bulmalı */
+    KONTROL(kkfs_mount(&fs2, f) == KK_OK);
+    KONTROL(fs2.segment_adedi == 3 && fs2.en_eski_sektor == 1);
+    flash_sim_yok_et(&sim);
+
+    /* 3) Dairesel log başa sarmış: yalnızca hayatta kalan kayıtlar, en eskiden en yeniye */
+    flash_sim_olustur(&sim, 4, 32);                    /* 3 segment */
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    for (uint32_t i = 0; i < 1000; i++) t_ekle_zaman(&fs, 1000 + i);
+    /* 1000 kayıt = 8 segment açıldı; son 3'ü hayatta: segment 6, 7, 8 -> kayıt 636..1000 */
+    KONTROL(fs.segment_adedi == 3);
+    KONTROL(fs.segment_sira == 8);
+    adet = t_oku_say(&fs, 0, 0xFFFFFFFFu, &ilk, &son, &kesintisiz, NULL);
+    KONTROL(adet == 365 && ilk == 636 && son == 1000 && kesintisiz);
+    KONTROL(kkfs_mount(&fs2, f) == KK_OK);
+    KONTROL(fs2.en_eski_sektor == fs.en_eski_sektor && fs2.segment_adedi == 3);
+    flash_sim_yok_et(&sim);
+
+    /* 4) Zaman aralığı sorgusu */
+    flash_sim_olustur(&sim, 16, 33);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    for (uint32_t i = 0; i < 1500; i++) t_ekle_zaman(&fs, 5000 + i);   /* kayıt n'nin zamanı: 4999 + n */
+
+    adet = t_oku_say(&fs, 5600, 5609, &ilk, &son, &kesintisiz, NULL);
+    KONTROL(adet == 10 && ilk == 601 && son == 610 && kesintisiz);
+
+    adet = t_oku_say(&fs, 0, 5004, &ilk, &son, &kesintisiz, NULL);      /* baştan: ilk 5 kayıt */
+    KONTROL(adet == 5 && ilk == 1 && son == 5);
+
+    adet = t_oku_say(&fs, 6496, 0xFFFFFFFFu, &ilk, &son, &kesintisiz, NULL);   /* son 4 kayıt */
+    KONTROL(adet == 4 && ilk == 1497 && son == 1500);
+
+    adet = t_oku_say(&fs, 9000, 9999, &ilk, &son, &kesintisiz, NULL);   /* hiç kayıt yok */
+    KONTROL(adet == 0);
+
+    adet = t_oku_say(&fs, 5126, 5127, &ilk, &son, &kesintisiz, NULL);   /* segment sınırı: kayıt 127 ve 128 */
+    KONTROL(adet == 2 && ilk == 127 && son == 128);
+
+    /* Bozuk (yarım) kayıt okumada atlanmalı */
+    flash_sim_kes(&sim, 7);
+    KONTROL(t_ekle_zaman(&fs, 6500) == KK_ERR_POWER);
+    flash_sim_elektrik_ver(&sim);
+    kkfs_mount(&fs, f);
+    KONTROL(t_ekle_zaman(&fs, 6500) == KK_OK);
+    adet = t_oku_say(&fs, 6498, 0xFFFFFFFFu, &ilk, &son, &kesintisiz, NULL);
+    KONTROL(adet == 3 && ilk == 1499 && son == 1501 && kesintisiz);   /* yarım yuva atlandı, numara boşluğu yok */
+    flash_sim_yok_et(&sim);
+
+    /* 5) İkili arama gerçekten O(log N) mi? W25Q64 boyutunda (2048 sektör) dolu bir flash */
+    flash_sim_olustur(&sim, 2048, 34);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    hepsi_ok = 1;
+    for (uint32_t i = 0; i < 2047u * 127u; i++) if (t_ekle_zaman(&fs, 100000 + i) != KK_OK) hepsi_ok = 0;
+    KONTROL(hepsi_ok);
+    KONTROL(fs.segment_adedi == 2047);
+    adet = t_oku_say(&fs, 100000 + 123456, 100000 + 123465, &ilk, &son, &kesintisiz, &o);
+    KONTROL(adet == 10 && ilk == 123457 && son == 123466 && kesintisiz);
+    printf("  2047 segmentte zaman sorgusu: %lu baslik okundu (dogrusal arama: 2047)\n",
+           (unsigned long)o.baslik_okuma);
+    KONTROL(o.baslik_okuma <= 11);
+    flash_sim_yok_et(&sim);
+
+    KONTROL(kkfs_okuyucu_ac(NULL, &o, 0, 1) == KK_ERR_ARG);
+}
+
+/* ------------------------------------------------------------------ */
 /* RASTGELE KESİNTİ TESTİ
  *
  * "Denetçi" (t_denetle) flash'ı KKFS'nin kodunu KULLANMADAN tarar: geçerli segmentleri
@@ -570,7 +695,7 @@ static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
     uint32_t rng = tohum;
     uint32_t onaylanan = 0;            /* KK_OK dönen en son kaydın sıra numarası */
     uint32_t toplam_yazilan = 0, atlanan_toplam = 0;
-    unsigned ihlal_k1 = 0, ihlal_k2 = 0, ihlal_k3 = 0, ihlal_k4 = 0;
+    unsigned ihlal_k1 = 0, ihlal_k2 = 0, ihlal_k3 = 0, ihlal_k4 = 0, ihlal_k5 = 0;
 
     printf("[Rastgele kesinti: %lu tur, tohum %lu]\n", (unsigned long)tur_sayisi, (unsigned long)tohum);
     flash_sim_olustur(&sim, RK_SEKTOR, tohum);
@@ -597,6 +722,16 @@ static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
             }
             if (d.segment_adedi < beklenen_segment) k2 = 0;          /* (c) erken silinen segment yok   */
             if (!k2) ihlal_k2++;
+        }
+        {
+            /* K5: okuyucu (kkfs_okuyucu_ac + kkfs_sonraki), denetçinin bulduğu kayıtların aynısını vermeli */
+            uint32_t o_ilk, o_son;
+            int o_kesintisiz;
+            uint32_t o_adet = t_oku_say(&fs, 0, 0xFFFFFFFFu, &o_ilk, &o_son, &o_kesintisiz, NULL);
+            if (o_adet != d.adet || !o_kesintisiz ||
+                (o_adet > 0 && (o_ilk != d.sira[0] || o_son != d.sira[d.adet - 1]))) {
+                ihlal_k5++;
+            }
         }
         if (fs.sonraki_sira_no > onaylanan + 1) {
             onaylanan = fs.sonraki_sira_no - 1;    /* kesintide yazılıp KK_OK'u dönemeyen kayıt da kalıcı olmuş olabilir */
@@ -627,11 +762,12 @@ static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
     printf("  %lu kesinti, %lu kayit onaylandi, %lu segment acildi, %lu yarim kayit atlandi\n",
            (unsigned long)tur_sayisi, (unsigned long)toplam_yazilan,
            (unsigned long)fs.segment_sira, (unsigned long)atlanan_toplam);
-    printf("  ihlaller: K1=%u K2=%u K3=%u K4=%u\n", ihlal_k1, ihlal_k2, ihlal_k3, ihlal_k4);
+    printf("  ihlaller: K1=%u K2=%u K3=%u K4=%u K5=%u\n", ihlal_k1, ihlal_k2, ihlal_k3, ihlal_k4, ihlal_k5);
     KONTROL(ihlal_k1 == 0);
     KONTROL(ihlal_k2 == 0);
     KONTROL(ihlal_k3 == 0);
     KONTROL(ihlal_k4 == 0);
+    KONTROL(ihlal_k5 == 0);
     flash_sim_yok_et(&sim);
 }
 
@@ -647,6 +783,7 @@ int main(void)
     test_format();
     test_mount();
     test_ekle();
+    test_okuma();
     test_rastgele_kesinti(10000u, 2026u);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);

@@ -12,6 +12,8 @@
 | T1 | 2026-10-22 | KKFS birim testleri | **152 / 152** kontrol geçti |
 | T2 | 2026-10-22 | **10.000 rastgele elektrik kesintisi** | **0 ihlal** (1.452.064 kayıt) |
 | T3 | 2026-10-22 | Mutasyon testi (testin testi) | Bilerek eklenen hata **yakalandı** (5.658 ihlal) |
+| T4 | 2026-10-22 | Okuma + zaman sorgusu (ikili arama) | 2047 segmentte **11 başlık** okuma (doğrusal: 2047) |
+| T2b | 2026-10-22 | 10.000 kesinti testinin tekrarı + **K5** (okuyucu) | **0 ihlal** (K1–K5), 179 / 179 |
 
 ---
 
@@ -129,6 +131,66 @@ kör noktayı ortaya çıkarmış ve giderilmesini sağlamıştır.
 
 ---
 
+## T4 — Okuma ve zaman aralığı sorgusu (ikili arama)
+
+| | |
+|---|---|
+| **Tarih** | 2026-10-22 |
+| **Kod** | `kkfs_okuyucu_ac` + `kkfs_sonraki` — commit mesajı *"H3: okuma tarafi - okuyucu, ikili arama ile zaman sorgusu, K5"* (dal `h3-kkfs-sim`) |
+| **Ortam** | T1 ile aynı |
+| **Ham çıktı** | `docs/test_kayitlari/2026-10-22_kkfs_okuma_ve_K5.txt` |
+| **Sonuç** | Tüm okuma testleri geçti; toplam **179 / 179** |
+
+| Senaryo | Sonuç |
+|---|---|
+| Boş dosya sistemi | Okunacak kayıt yok (`KKFS_BITTI`) |
+| 300 kayıt, baştan sona okuma | 300 kayıt, sıra 1–300, eksiksiz ve sıralı |
+| Başa sarmış log (3 segment, 1.000 kayıt) | Yalnızca hayatta kalan 365 kayıt (636–1000), en eskiden en yeniye |
+| Zaman aralığı `[5600, 5609]` | Tam 10 kayıt (601–610) |
+| Aralık segment sınırına denk geliyor | Kayıt 127 ve 128 doğru okunuyor |
+| Aralık tüm kayıtlardan sonra | 0 kayıt |
+| Yarım kalmış kayıt içeren aralık | Yarım kayıt atlanıyor, numaralarda boşluk yok |
+
+### İkili arama ölçümü
+W25Q64 boyutunda (2048 sektör = 8 MB) **tamamen dolu** bir flash (2047 segment, 259.969 kayıt) üzerinde bir zaman aralığı sorgusu:
+
+| Yöntem | Okunan segment başlığı |
+|---|---|
+| Doğrusal arama (her başlığa bak) | 2.047 |
+| **KKFS ikili arama** | **11** (= ⌈log₂ 2047⌉) |
+
+> **Rapor cümlesi:** Zaman aralığı sorgusu, segment başlıklarındaki ilk kayıt zamanı üzerinde ikili arama yapar.
+> 8 MB'lık dolu bir flash'ta (2047 segment) başlangıç noktası yalnızca 11 başlık okunarak bulunmuştur;
+> doğrusal arama 2047 okuma gerektirirdi. Ayrı bir indeks yapısı tutulmaz: indeks, segment başlıklarının kendisidir.
+
+**Bilinen varsayım:** Kayıt zamanları yazılış sırasıyla artmalıdır (RTC geri alınmamalı). RTC geçersizse kayıtlardaki
+`RTC_GECERSIZ` bayrağı ile ele alınacaktır.
+
+---
+
+## T2b — 10.000 kesinti testi tekrarı, K5 eklenmiş hali
+
+| | |
+|---|---|
+| **Tarih** | 2026-10-22 |
+| **Kod** | T4 ile aynı commit |
+| **Değişiklik** | T2'deki K1–K4'e ek olarak **K5:** her kesintiden sonra okuyucu (`kkfs_okuyucu_ac` + `kkfs_sonraki`), bağımsız denetçinin bulduğu kayıtların **aynısını, aynı sırayla** vermeli. Bu, mount'un her kesintiden sonra en eski segmenti ve segment sayısını doğru bulduğunu da kanıtlar. |
+| **Ham çıktı** | `docs/test_kayitlari/2026-10-22_kkfs_okuma_ve_K5.txt` |
+| **Süre** | ≈ 9,6 s (tüm test paketi) |
+
+| Ölçüt | Değer |
+|---|---|
+| Elektrik kesintisi | **10.000** |
+| Onaylanmış kayıt | **1.452.064** |
+| Açılan segment | **11.508** |
+| Yarım kalan ve atlanan kayıt | **11.751** |
+| K1 / K2 / K3 / K4 / **K5** ihlali | **0 / 0 / 0 / 0 / 0** |
+
+Sayıların T2 ile birebir aynı olması beklenen bir sonuçtur: aynı tohum (2026) aynı kesinti senaryolarını üretir
+ve yazma tarafının davranışı değişmemiştir. Bu, değişikliğin yazma tarafını bozmadığının da kanıtıdır.
+
+---
+
 ## Geçerlilik sınırları (dürüstçe belirtilmesi gerekenler)
 
 | Sınır | Etkisi / plan |
@@ -145,6 +207,7 @@ kör noktayı ortaya çıkarmış ve giderilmesini sağlamıştır.
 
 | # | Kayıt | Hafta |
 |---|---|---|
+| T7 | Farklı tohumlarla çoklu 10.000 kesinti koşusu | H6 |
 | D2 | W25Q gerçek silme / yazma süreleri (DWT) | H4–H5 |
 | D3 | Mount süresi (gerçek W25Q, dolu flash) | H5 |
 | D4 | Kesinti anında kondansatörün sağladığı süre (ölçüm) | H5 |

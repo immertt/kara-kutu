@@ -17,6 +17,8 @@
 #define KKFS_SURUM          1u
 #define KKFS_BASLIK_BOYUT   32u           /* süper blok ve segment başlığı boyutu */
 
+#define KKFS_BITTI          1             /* kkfs_sonraki: okunacak kayıt kalmadı (hata değil) */
+
 /* Segment durumları: yalnızca bit düşürülerek ilerler (0xFF -> 0x7F -> 0x3F) */
 #define KKFS_DURUM_BOS      0xFFu
 #define KKFS_DURUM_ACIK     0x7Fu
@@ -62,9 +64,22 @@ typedef struct {
     uint32_t yazma_ofseti;       /* aktif segmentte bir sonraki boş yuvanın ofseti */
     uint32_t segment_sira;       /* aktif segmentin sıra numarası                  */
     uint32_t sonraki_sira_no;    /* yazılacak bir sonraki kaydın sıra numarası     */
+    uint32_t en_eski_sektor;     /* en eski (geçerli) segmentin sektörü; 0 = hiç segment yok */
+    uint32_t segment_adedi;      /* geçerli segment sayısı (en eskiden aktife kadar) */
     uint32_t atlanan_yuva;       /* mount sırasında atlanan bozuk (yarım) kayıt sayısı */
     int      takili;             /* 1: mount edildi                                */
 } kkfs_t;
+
+/* ---- Okuyucu: kayıtları en eskiden en yeniye, bir zaman aralığında gezer ---- */
+typedef struct {
+    const kkfs_t *fs;
+    uint32_t sektor;             /* şu an okunan segment                        */
+    uint32_t ofs;                /* segmentte okunacak bir sonraki yuvanın ofseti */
+    uint32_t bas_s;              /* aralık başı (dahil), Unix zamanı            */
+    uint32_t bit_s;              /* aralık sonu (dahil)                         */
+    int      bitti;
+    uint32_t baslik_okuma;       /* istatistik: ikili aramada okunan başlık sayısı */
+} kkfs_okuyucu_t;
 
 /* Flash'ı KKFS için hazırlar: sektör 0'ı siler ve süper bloğu yazar.
  * Diğer sektörlere dokunmaz (eski segmentler format_kimligi sayesinde yok sayılır).
@@ -84,5 +99,17 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash);
  * Herhangi bir flash hatasında fs->takili = 0 olur: devam etmeden önce kkfs_mount gerekir.
  * Dönüş: KK_OK, KK_ERR_ARG (fs/k NULL ya da mount edilmemiş) ya da flash'ın hata kodu. */
 int kkfs_ekle(kkfs_t *fs, kk_kayit_t *k);
+
+/* Okuyucuyu [bas_s, bit_s] zaman aralığı için hazırlar. Başlangıç segmenti segment
+ * başlıklarındaki ilk_zaman_s üzerinde İKİLİ ARAMA ile bulunur (O(log N) başlık okuma).
+ * Tüm kayıtları okumak için: bas_s = 0, bit_s = 0xFFFFFFFF.
+ * Varsayım: kayıtların zamanı yazılış sırasıyla artar (RTC geri alınmaz).
+ * Dönüş: KK_OK, KK_ERR_ARG (mount edilmemiş) ya da flash'ın hata kodu. */
+int kkfs_okuyucu_ac(const kkfs_t *fs, kkfs_okuyucu_t *o, uint32_t bas_s, uint32_t bit_s);
+
+/* Aralıktaki bir sonraki geçerli kaydı k'ya okur.
+ * Dönüş: KK_OK (k dolduruldu), KKFS_BITTI (kayıt kalmadı) ya da flash'ın hata kodu.
+ * Not: okuma sırasında araya yeni kayıt eklenebilir; okuyucu yeni kayıtları da görür. */
+int kkfs_sonraki(kkfs_okuyucu_t *o, kk_kayit_t *k);
 
 #endif /* KKFS_H */
