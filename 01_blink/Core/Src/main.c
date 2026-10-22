@@ -319,6 +319,50 @@ static void sonar_trigger(void)
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_RESET);
 }
 
+
+/* Flash'ın üç kuralını gösteren deney: STM32 dahili flash, sektör 11 (128 KB, programdan uzakta) */
+#define TEST_ADDR   0x080E0000UL
+
+static void flash_experiment(void)
+{
+  volatile uint8_t *p = (volatile uint8_t *)TEST_ADDR;
+  FLASH_EraseInitTypeDef er = {0};
+  uint32_t sectorError = 0;
+
+  /* DWT döngü sayacını aç: her CPU saat tikinde 1 artar (168 MHz) */
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CYCCNT = 0;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+  printf("\n--- Flash deneyi: sektor 11 @ 0x%08lX ---\n", TEST_ADDR);
+  printf("0) Baslangic          -> 0x%02X\n", p[0]);
+
+  HAL_FLASH_Unlock();
+
+  /* Kural 2 + 3: silme bütün sektörü etkiler ve yavaştır */
+  er.TypeErase    = FLASH_TYPEERASE_SECTORS;
+  er.Sector       = FLASH_SECTOR_11;
+  er.NbSectors    = 1;
+  er.VoltageRange = FLASH_VOLTAGE_RANGE_3;   /* 2.7-3.6 V besleme */
+
+  uint32_t c0 = DWT->CYCCNT;
+  uint32_t m0 = msTicks;
+  HAL_FLASHEx_Erase(&er, &sectorError);
+  uint32_t eraseMs = (DWT->CYCCNT - c0) / 168000;
+  printf("1) Silme (128 KB)     -> 0x%02X | DWT: %lu ms, msTicks: %lu ms\n",
+         p[0], eraseMs, msTicks - m0);
+
+  /* Kural 1: yazma sadece 1 -> 0 yapabilir */
+  HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, TEST_ADDR, 0xF0);
+  printf("2) 0xF0 yazildi       -> 0x%02X\n", p[0]);
+
+  HAL_FLASH_Program(FLASH_TYPEPROGRAM_BYTE, TEST_ADDR, 0x0F);
+  printf("3) Ustune 0x0F yazildi -> 0x%02X  (0xF0 AND 0x0F)\n", p[0]);
+
+  HAL_FLASH_Lock();
+  printf("--- Deney bitti ---\n\n");
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -390,6 +434,8 @@ int main(void)
 
   HAL_TIM_IC_Start_IT(&htim2, TIM_CHANNEL_1);   /* input capture'ı ve kesmesini başlat */
   uint32_t lastSonar = 0;
+
+  flash_experiment();
 
   /* Saat geçerli mi? Durum register'ı 0x0F, bit 7 = OSF */
   uint8_t status = 0;
