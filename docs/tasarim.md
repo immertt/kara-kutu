@@ -1,7 +1,9 @@
 # Kara Kutu — Tasarım Dokümanı
 
 > **Durum:** Taslak v0.1 (2026-10-22) · **Hazırlayan:** İbrahim Mert Akbaş
+>
 > **Proje:** Güç Kesintisine Dayanıklı Veri Kayıt Cihazı (Mini Kara Kutu)
+>
 > **Ders:** Design Project · **Danışman:** Dr. Öğr. Üyesi Fehim Köylü
 >
 > Bu doküman her tasarım kararını ve **neden** öyle seçildiğini kayıt altına alır.
@@ -46,6 +48,7 @@ açıldığında kaldığı yerden devam eder.
 | **W25Q64/128 SPI flash (alınacak)** | SPI2 | **Ana kayıt belleği (kendi dosya sistemimiz)** |
 | MicroSD kart (alınacak) | SPI2 | Karşılaştırma (FatFs) ve PC'ye aktarım |
 | 3300 µF + 1N5819 (alınacak) | — | Kesinti anında kısa süreli enerji |
+| Arduino Nano + röle modülü (alınacak) | — | Test düzeneği: kara kutunun elektriğini otomatik kesip açar |
 
 ### 2.2 Pin tablosu
 
@@ -153,6 +156,7 @@ işlemci beklemeden çalışmaya devam eder; silme birimi de 128 KB yerine **4 K
 Tüm kayıtlar **sabit 32 byte**'tır.
 
 **Neden sabit ve 32 byte?**
+
 - W25Q sayfa boyutu 256 B → bir sayfaya tam **8 kayıt** sığar, hiçbir kayıt sayfa sınırını geçmez.
 - Sabit boyut, bir kaydın adresini hesapla bulmayı sağlar (`adres = başlangıç + n × 32`).
 - 4'ün katı olduğu için STM32'nin **donanım CRC birimi** (32 bitlik kelimelerle çalışır) doğrudan kullanılabilir.
@@ -220,6 +224,7 @@ Bit düşürmek (1 → 0) flash'ta **silmeden** yapılabildiği için durum gün
 ### 7.3 İşlemler
 
 **Ekleme (append):**
+
 1. Kaydı açık segmentteki bir sonraki boş 32 B'lık yuvaya yaz.
 2. Segment dolduysa `durum` alanını `0x3F` (dolu) yap ve bir sonraki sektöre geç.
 3. Bir sonraki sektör (önceden silinmiş olmalı) için başlığı yaz, `durum`u `0x7F` (açık) yap.
@@ -228,6 +233,7 @@ Bit düşürmek (1 → 0) flash'ta **silmeden** yapılabildiği için durum gün
 Silme çipin içinde sürer; ana döngü bu sırada W25Q'nun "meşgul" bitini **beklemeden** kontrol eder.
 
 **Açılış (mount), yani "en son nerede kalmıştım?":**
+
 1. Süper bloğu oku → KKFS değilse formatla.
 2. 2047 segment başlığını tara (toplam ~65 KB okuma, tahmini ~0,1 s).
 3. CRC'si geçerli ve `segment_sira`sı en büyük olan segment = **en yeni segment**.
@@ -249,6 +255,7 @@ Segmentler **sırayla ve dairesel** kullanıldığı için her sektör tur baş�
 Eşit yıpranma ek bir algoritmaya gerek kalmadan tasarımın kendisinden gelir.
 
 **Ömür hesabı** (W25Q64, 10 Hz sürekli kayıt):
+
 - Bir segment = 127 kayıt = 12,7 s; tüm flash (2047 segment) ≈ **7,2 saatte** bir tur.
 - Her sektör 7,2 saatte bir silinir → 100.000 silme ömrü ≈ **82 yıl**.
 - Her segmentteki `silme_sayisi` alanı sayesinde bu dağılım **ölçülüp grafiğe dökülebilir** (H6).
@@ -260,6 +267,7 @@ Dolunca en eski veri üzerine yazılır: kara kutu her zaman **en yeni** geçmi�
 
 Segmentler `segment_sira`ya göre sıralı ve her başlıkta `ilk_zaman_s` var.
 "14:05–14:10 arası" sorgusu:
+
 1. Segment başlıkları üzerinde **ikili arama (binary search)** → başlangıç segmenti, O(log N) ≈ 11 adım.
 2. O segmentten itibaren kayıtları sırayla oku, bitiş zamanını geçince dur.
 
@@ -286,6 +294,7 @@ Ayrı bir indeks yapısı tutmaya gerek yoktur; indeks zaten segment başlıklar
   ve bir `0xA3` "güç kaybı" kaydı flash'a yazılır.
 
 **Kondansatör hesabı (ön tahmin, ölçülerek doğrulanacak):**
+
 - Yük akımı ≈ 150 mA; boşaltılacak en kötü durum: 64 kayıt = 2 KB = 8 sayfa × 3 ms (maks.) ≈ **25 ms**.
 - Kullanılabilir gerilim düşümü: ~4,7 V (diyot sonrası) → ~3,2 V (LDO'nun alt sınırı) = 1,5 V.
 - `C = I × t / ΔV = 0,15 × 0,025 / 1,5 ≈ 2500 µF` → **3300 µF yeterli** (arka ışık kapatılırsa pay artar).
@@ -306,6 +315,7 @@ kara_kutu/
 
 **Kritik karar: `core/` donanımdan bağımsız yazılır.** KKFS flash'a doğrudan değil, üç fonksiyonluk
 bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
+
 - W25Q gelmeden önce KKFS **bilgisayarda**, flash kurallarına uyan bir **RAM simülatörü** üzerinde geliştirilir.
 - Simülatör **rastgele anlarda elektrik kesebilir** (yarım sayfa yazılmış bırakır). Binlerce kesinti
   denenir ve her seferinde "açılış başarılı mı, geçerli kayıtlar sağlam mı, bozuk kayıt kabul edildi mi?"
@@ -319,7 +329,7 @@ bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
 | Test | Yöntem | Başarı ölçütü |
 |---|---|---|
 | Simülasyonda kesinti | Rastgele 10.000 kesinti (PC) | %100 başarılı açılış, 0 bozuk kayıt kabulü |
-| Gerçek kesinti | MOSFET ile otomatik güç kesme, ≥ 500 döngü | Kayıp ≤ son tampon içeriği |
+| Gerçek kesinti | Harici kontrolcü (Arduino Nano) + röle/MOSFET ile otomatik güç kesme, ≥ 500 döngü | Kayıp ≤ son tampon içeriği |
 | Yazma hızı | DWT ile kayıt/saniye | KKFS vs LittleFS (W25Q) vs FatFs (SD) |
 | Açılış süresi | DWT | < 0,5 s |
 | Yıpranma dağılımı | `silme_sayisi` alanlarının histogramı | Sektörler arası fark ≤ 1 |
