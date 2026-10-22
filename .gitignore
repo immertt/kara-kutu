@@ -4,6 +4,7 @@
 # Derleme çıktıları (her derlemede yeniden oluşur)
 **/Debug/
 **/Release/
+kkfs/build/
 *.o
 *.d
 *.elf

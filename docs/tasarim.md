@@ -303,17 +303,24 @@ Ayrı bir indeks yapısı tutmaya gerek yoktur; indeks zaten segment başlıklar
 
 ## 9. Yazılım yapısı
 
-Mevcut `01_blink` projesi bir **deneme tahtası**dır. Asıl yazılım yeni ve temiz bir projede, modüllere ayrılarak yazılır:
+Mevcut `01_blink` projesi bir **deneme tahtası**dır. Asıl yazılım iki parçadan oluşur:
 
 ```
-kara_kutu/
-├── drivers/     lis3dsh, ds3231, lcd1602, hcsr04, w25q, buzzer   ← donanıma özel
-├── core/        ringbuf, kayit (format + CRC), kkfs              ← DONANIMDAN BAĞIMSIZ
-├── app/         ornekleme, olay_tespiti, guc_izleme, ekran, main
-└── test_pc/     bilgisayarda çalışan flash simülatörü + KKFS testleri
+DesignProject/
+├── kkfs/                       ← DONANIMDAN BAĞIMSIZ kütüphane
+│   ├── include/   kk_flash.h (arayüz), kk_crc32.h, kk_kayit.h, kkfs.h
+│   ├── src/       kk_crc32.c, kk_kayit.c, kkfs.c, ringbuf.c
+│   ├── test_pc/   flash_sim (sahte W25Q + elektrik kesme), test_main.c
+│   └── test.bat   bilgisayarda derle + testleri çalıştır
+└── kara_kutu/                  ← STM32CubeIDE projesi (kart yazılımı)
+    ├── Core/      CubeMX'in ürettiği kod + main.c
+    └── drivers/   lis3dsh, ds3231, lcd1602, hcsr04, w25q, buzzer
 ```
 
-**Kritik karar: `core/` donanımdan bağımsız yazılır.** KKFS flash'a doğrudan değil, üç fonksiyonluk
+> Not: Kütüphane klasörü bilerek `kkfs/` adıyla CubeMX projesinin **dışında** tutulur.
+> Windows büyük/küçük harf ayırmadığı için `core/` adlı bir klasör, CubeMX'in ürettiği `Core/` ile çakışırdı.
+
+**Kritik karar: `kkfs/` donanımdan bağımsız yazılır.** KKFS flash'a doğrudan değil, üç fonksiyonluk
 bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
 
 - W25Q gelmeden önce KKFS **bilgisayarda**, flash kurallarına uyan bir **RAM simülatörü** üzerinde geliştirilir.
@@ -356,3 +363,4 @@ bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
 | Sürüm | Tarih | Değişiklik |
 |---|---|---|
 | v0.1 | 2026-10-22 | İlk taslak |
+| v0.2 | 2026-10-22 | Bölüm 9: klasör yapısı gerçek düzene göre güncellendi (`kkfs/` + `kara_kutu/`) |
