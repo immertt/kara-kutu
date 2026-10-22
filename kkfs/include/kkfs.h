@@ -78,4 +78,11 @@ int kkfs_format(const kk_flash_t *flash, uint32_t format_kimligi);
  * (ilk kayıt eklenirken yeni bir segment açılır). */
 int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash);
 
+/* Kaydı log'un sonuna ekler. Uygulama tip ve sensör alanlarını doldurur;
+ * sira_no'yu KKFS verir ve kaydı CRC ile mühürler (k bu yüzden const değildir).
+ * Aktif segment doluysa sıradaki sektör silinip yeni segment açılır (en eski veri gider).
+ * Herhangi bir flash hatasında fs->takili = 0 olur: devam etmeden önce kkfs_mount gerekir.
+ * Dönüş: KK_OK, KK_ERR_ARG (fs/k NULL ya da mount edilmemiş) ya da flash'ın hata kodu. */
+int kkfs_ekle(kkfs_t *fs, kk_kayit_t *k);
+
 #endif /* KKFS_H */

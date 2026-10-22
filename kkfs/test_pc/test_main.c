@@ -359,6 +359,156 @@ static void test_mount(void)
 }
 
 /* ------------------------------------------------------------------ */
+static kkfs_segment_baslik_t t_baslik_oku(const kk_flash_t *f, uint32_t sektor)
+{
+    kkfs_segment_baslik_t b;
+    f->read(f, sektor * 4096, &b, sizeof(b));
+    return b;
+}
+
+static kk_kayit_t t_kayit_oku(const kk_flash_t *f, uint32_t sektor, uint32_t yuva)
+{
+    kk_kayit_t k;
+    f->read(f, sektor * 4096 + YUVA_OFSETI(yuva), &k, sizeof(k));
+    return k;
+}
+
+static void test_ekle(void)
+{
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs, fs2;
+    kk_kayit_t k;
+    kkfs_segment_baslik_t b;
+    int hepsi_ok;
+
+    printf("[kkfs_ekle]\n");
+    flash_sim_olustur(&sim, 16, 21);
+    kkfs_format(f, T_FMT);
+
+    /* Mount edilmeden ekleme yapılamaz */
+    memset(&fs, 0, sizeof(fs));
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_ERR_ARG);
+    KONTROL(kkfs_ekle(NULL, &k) == KK_ERR_ARG);
+
+    /* 1) İlk kayıt: segment 1 açılmalı, kayıt yuva 0'a sıra no 1 ile yazılmalı */
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    k = ornek_kayit(0);
+    k.sira_no = 999;                                    /* KKFS bunu kendi değeriyle ezmeli */
+    KONTROL(kkfs_ekle(&fs, &k) == KK_OK);
+    KONTROL(k.sira_no == 1);
+    KONTROL(kk_kayit_gecerli(&k) == 1);                 /* mühürlenmiş olmalı */
+    KONTROL(fs.aktif_sektor == 1);
+    KONTROL(fs.segment_sira == 1);
+    KONTROL(fs.yazma_ofseti == YUVA_OFSETI(1));
+    KONTROL(fs.sonraki_sira_no == 2);
+
+    b = t_baslik_oku(f, 1);
+    KONTROL(b.sihir == KKFS_SIHIR);
+    KONTROL(b.segment_sira == 1);
+    KONTROL(b.ilk_sira_no == 1);
+    KONTROL(b.ilk_zaman_s == k.zaman_s);
+    KONTROL(b.silme_sayisi == 1);
+    KONTROL(b.format_kimligi == T_FMT);
+    KONTROL(b.durum == KKFS_DURUM_ACIK);
+    KONTROL(b.crc32 == kk_crc32(&b, offsetof(kkfs_segment_baslik_t, crc32)));
+    k = t_kayit_oku(f, 1, 0);
+    KONTROL(kk_kayit_gecerli(&k) && k.sira_no == 1);
+
+    /* 2) Yeniden açılış: mount, RAM'deki durumun aynısını flash'tan bulmalı */
+    KONTROL(kkfs_mount(&fs2, f) == KK_OK);
+    KONTROL(fs2.aktif_sektor == fs.aktif_sektor);
+    KONTROL(fs2.yazma_ofseti == fs.yazma_ofseti);
+    KONTROL(fs2.sonraki_sira_no == fs.sonraki_sira_no);
+    KONTROL(fs2.segment_sira == fs.segment_sira);
+
+    /* 3) Segmenti doldur (127 kayıt): durum "dolu" olmalı; 128. kayıt segment 2'yi açmalı */
+    hepsi_ok = 1;
+    for (int i = 0; i < 126; i++) {
+        k = ornek_kayit(0);
+        if (kkfs_ekle(&fs, &k) != KK_OK) hepsi_ok = 0;
+    }
+    KONTROL(hepsi_ok);
+    KONTROL(fs.yazma_ofseti == 4096);
+    KONTROL(t_baslik_oku(f, 1).durum == KKFS_DURUM_DOLU);
+    KONTROL(t_kayit_oku(f, 1, 126).sira_no == 127);
+
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_OK);
+    KONTROL(k.sira_no == 128);
+    KONTROL(fs.aktif_sektor == 2);
+    KONTROL(fs.segment_sira == 2);
+    b = t_baslik_oku(f, 2);
+    KONTROL(b.segment_sira == 2 && b.ilk_sira_no == 128 && b.durum == KKFS_DURUM_ACIK);
+    flash_sim_yok_et(&sim);
+
+    /* 4) Dairesel kullanım: 4 sektörlük flash = 3 segment = 381 kayıt.
+     *    382. kayıt sektör 1'i silip yeniden kullanmalı (en eski 127 kayıt gider). */
+    flash_sim_olustur(&sim, 4, 22);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    hepsi_ok = 1;
+    for (int i = 0; i < 382; i++) {
+        k = ornek_kayit(0);
+        if (kkfs_ekle(&fs, &k) != KK_OK) hepsi_ok = 0;
+    }
+    KONTROL(hepsi_ok);
+    KONTROL(fs.aktif_sektor == 1);                      /* başa sardı */
+    KONTROL(fs.segment_sira == 4);
+    KONTROL(fs.sonraki_sira_no == 383);
+    b = t_baslik_oku(f, 1);
+    KONTROL(b.segment_sira == 4 && b.ilk_sira_no == 382);
+    KONTROL(b.silme_sayisi == 2);                       /* sektör 1 ikinci kez silindi */
+    KONTROL(sim.silme_sayisi[1] == 2 && sim.silme_sayisi[2] == 1 && sim.silme_sayisi[3] == 1);
+    KONTROL(t_kayit_oku(f, 1, 0).sira_no == 382);
+
+    KONTROL(kkfs_mount(&fs2, f) == KK_OK);              /* başa sarmış log da doğru bulunmalı */
+    KONTROL(fs2.aktif_sektor == 1);
+    KONTROL(fs2.sonraki_sira_no == 383);
+    flash_sim_yok_et(&sim);
+
+    /* 5) Kayıt yazılırken kesinti: yeniden açılışta sıra numarası atlamadan ve tekrar etmeden devam etmeli */
+    flash_sim_olustur(&sim, 16, 23);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    for (int i = 0; i < 10; i++) { k = ornek_kayit(0); kkfs_ekle(&fs, &k); }
+    flash_sim_kes(&sim, 5);
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_ERR_POWER);
+    KONTROL(fs.takili == 0);                            /* hata sonrası yeniden mount zorunlu */
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_ERR_ARG);
+    flash_sim_elektrik_ver(&sim);
+
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.atlanan_yuva == 1);
+    KONTROL(fs.sonraki_sira_no == 11);
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_OK);
+    KONTROL(k.sira_no == 11);
+    KONTROL(t_kayit_oku(f, 1, 11).sira_no == 11);       /* yuva 10 bozuk kaldı, 11'e yazıldı */
+    flash_sim_yok_et(&sim);
+
+    /* 6) Yeni segment açılırken (silme sırasında) kesinti */
+    flash_sim_olustur(&sim, 16, 24);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    for (int i = 0; i < 127; i++) { k = ornek_kayit(0); kkfs_ekle(&fs, &k); }
+    flash_sim_kes(&sim, 100);                           /* sıradaki sektörün silinmesi yarım kalacak */
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_ERR_POWER);
+    flash_sim_elektrik_ver(&sim);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    KONTROL(fs.aktif_sektor == 1);                      /* yarım silinen sektör 2 yok sayıldı */
+    KONTROL(fs.sonraki_sira_no == 128);
+    k = ornek_kayit(0);
+    KONTROL(kkfs_ekle(&fs, &k) == KK_OK);               /* sektör 2 yeniden silinip kullanılmalı */
+    KONTROL(fs.aktif_sektor == 2 && k.sira_no == 128);
+    flash_sim_yok_et(&sim);
+}
+
+/* ------------------------------------------------------------------ */
 int main(void)
 {
     printf("=== KKFS PC testleri ===\n");
@@ -369,6 +519,7 @@ int main(void)
     test_kesinti_silme();
     test_format();
     test_mount();
+    test_ekle();
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
     return kalan == 0 ? 0 : 1;
