@@ -1,0 +1,31 @@
+﻿MUTASYON TESTI - ham cikti (2026-10-22, commit 8842097)
+Bilerek eklenen hata (src/kkfs.c, kkfs_mount, yuva tarama dongusu):
+  DOGRU : fs->atlanan_yuva++;                       /* yarim yazilmis yuvayi atla */
+  HATALI: fs->yazma_ofseti = ofs; break;            /* yarim yuvayi bos sanip USTUNE YAZ */
+Beklenen: testlerin bu hatayi yakalamasi (ihlal > 0).
+----------------------------------------------------------------------
+=== KKFS PC testleri ===
+[CRC32]
+[Flash kurallari]
+[Kayit formati]
+[Kesinti: yazma sirasinda]
+[Kesinti: silme sirasinda]
+[kkfs_format]
+[kkfs_mount]
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:290  ->  fs.yazma_ofseti == YUVA_OFSETI(11)
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:292  ->  fs.atlanan_yuva == 1
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:298  ->  fs.yazma_ofseti == YUVA_OFSETI(13)
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:299  ->  fs.sonraki_sira_no == 140
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:300  ->  fs.atlanan_yuva == 1
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:316  ->  fs.sonraki_sira_no == 140
+[kkfs_ekle]
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:485  ->  fs.atlanan_yuva == 1
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:490  ->  t_kayit_oku(f, 1, 11).sira_no == 11
+[Rastgele kesinti: 10000 tur, tohum 2026]
+  10000 kesinti, 1454781 kayit onaylandi, 11196 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=5658 K3=0 K4=672
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:632  ->  ihlal_k2 == 0
+  HATA  C:\DesignProject\kkfs\test_pc\test_main.c:634  ->  ihlal_k4 == 0
+
+SONUC: 142 kontrol gecti, 10 kontrol kaldi
+

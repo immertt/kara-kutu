@@ -336,6 +336,9 @@ bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
 
 ## 10. Doğrulama ve karşılaştırma planı (H6)
 
+> Gerçekleşen bütün ölçüm ve test sonuçları `docs/test_sonuclari.md` dosyasında kayıt altındadır.
+> (2026-10-22: 10.000 rastgele kesinti testi **0 ihlal** — bkz. T2.)
+
 | Test | Yöntem | Başarı ölçütü |
 |---|---|---|
 | Simülasyonda kesinti | Rastgele 10.000 kesinti (PC) | %100 başarılı açılış, 0 bozuk kayıt kabulü |

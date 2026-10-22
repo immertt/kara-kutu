@@ -1,0 +1,14 @@
+﻿=== KKFS PC testleri ===
+[CRC32]
+[Flash kurallari]
+[Kayit formati]
+[Kesinti: yazma sirasinda]
+[Kesinti: silme sirasinda]
+[kkfs_format]
+[kkfs_mount]
+[kkfs_ekle]
+[Rastgele kesinti: 10000 tur, tohum 2026]
+  10000 kesinti, 1452064 kayit onaylandi, 11508 segment acildi, 11751 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0
+
+SONUC: 152 kontrol gecti, 0 kontrol kaldi
