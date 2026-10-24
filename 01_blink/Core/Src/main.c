@@ -42,6 +42,7 @@
 
 /* Private variables ---------------------------------------------------------*/
 ADC_HandleTypeDef hadc1;
+ADC_HandleTypeDef hadc2;
 
 I2C_HandleTypeDef hi2c3;
 
@@ -67,6 +68,20 @@ static volatile uint32_t vibEdges = 0;     /* titreşim pininde sayılan kenar s
 static volatile uint32_t echoStart = 0;    /* Echo'nun yükseldiği an (µs sayacı) */
 static volatile uint32_t echoUs = 0;       /* ölçülen darbe süresi (µs) */
 static volatile uint8_t  echoReady = 0;    /* yeni ölçüm hazır bayrağı */
+
+/* 5V güç izleme durum makinesi */
+#define GUC_NORMAL   0u
+#define GUC_SUPHE    1u      /* watchdog alarm verdi, doğrulanıyor */
+#define GUC_KESIK    2u      /* 3 ms boyunca düşük kaldı: gerçek kesinti */
+
+/* Geliştirme düzeneği (bilgisayar USB'si + breadboard, hat 4,1-4,4 V) için eşikler.
+ * Final düzenekte (dış 5V + 1N5819, hat ~4,7 V): 4,4 V (3003) / 4,5 V (3071). Ölçüm: D6, D7 */
+#define ESIK_DUSUK   2457u   /* 3,6 V (bölücü 1/2, VREF 3,0 V) */
+#define ESIK_GERI    2526u   /* 3,7 V: histerezis */
+
+static volatile uint8_t  gucDurum = GUC_NORMAL;
+static volatile uint32_t gucKesintiMs = 0;    /* kesintinin doğrulandığı an      */
+static volatile uint32_t geciciDusus = 0;     /* filtrelenen geçici düşüş sayısı */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -78,8 +93,9 @@ static void MX_SPI1_Init(void);
 static void MX_I2C3_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_ADC1_Init(void);
+static void MX_ADC2_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void guc_izle_1ms(void);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -243,6 +259,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
   msTicks++;
 
+  guc_izle_1ms();
+
   if (beepMs > 0 && --beepMs == 0)   /* süre dolduysa sustur */
   {
     buzzer_off();
@@ -337,6 +355,76 @@ static uint16_t isik_oku(void)
   return deger;
 }
 
+
+/* ADC2 analog watchdog: 5V eşiğin altına düştü. Henüz karar verme, sadece şüphelen. */
+void HAL_ADC_LevelOutOfWindowCallback(ADC_HandleTypeDef *hadc)
+{
+  if (hadc->Instance == ADC2)
+  {
+    __HAL_ADC_DISABLE_IT(hadc, ADC_IT_AWD);   /* doğrulama bitene kadar tekrar tetiklenmesin */
+    if (gucDurum == GUC_NORMAL)
+    {
+      gucDurum = GUC_SUPHE;
+    }
+  }
+}
+
+/* Watchdog'u yeniden kur (bayrağı temizleyip kesmeyi aç) */
+static void guc_watchdog_kur(void)
+{
+  __HAL_ADC_CLEAR_FLAG(&hadc2, ADC_FLAG_AWD);
+  __HAL_ADC_ENABLE_IT(&hadc2, ADC_IT_AWD);
+}
+
+/* TIM6 kesmesinden her 1 ms'de çağrılır: şüpheyi doğrular ya da reddeder */
+static void guc_izle_1ms(void)
+{
+  static uint8_t  dusukSayac = 0;
+  static uint16_t yuksekSayac = 0;
+  uint32_t ham = HAL_ADC_GetValue(&hadc2);    /* sürekli ölçümün son değeri */
+
+  if (gucDurum == GUC_SUPHE)
+  {
+    if (ham < ESIK_DUSUK)
+    {
+      if (++dusukSayac >= 3)                  /* 3 ms boyunca hep düşük: gerçek kesinti */
+      {
+        gucDurum = GUC_KESIK;
+        gucKesintiMs = msTicks;
+        dusukSayac = 0;
+      }
+    }
+    else                                      /* normale döndü: geçici bir düşüştü */
+    {
+      geciciDusus++;
+      dusukSayac = 0;
+      gucDurum = GUC_NORMAL;
+      guc_watchdog_kur();
+    }
+  }
+  else if (gucDurum == GUC_KESIK)
+  {
+    if (ham > ESIK_GERI)
+    {
+      if (++yuksekSayac >= 100)               /* 100 ms boyunca hep 4,0 V üstü: güç geri geldi */
+      {
+        yuksekSayac = 0;
+        gucDurum = GUC_NORMAL;
+        guc_watchdog_kur();
+      }
+    }
+    else
+    {
+      yuksekSayac = 0;
+    }
+  }
+}
+/* 5V hattının son ölçülen değeri, milivolt (bölücü 1/2 olduğu için x2) */
+static uint32_t hat5v_mv(void)
+{
+  uint32_t ham = HAL_ADC_GetValue(&hadc2);        /* sürekli ölçümün en son sonucu */
+  return ham * 3000u / 4095u * 2u;
+}
 /* USER CODE END 0 */
 
 /**
@@ -374,6 +462,7 @@ int main(void)
   MX_I2C3_Init();
   MX_TIM2_Init();
   MX_ADC1_Init();
+  MX_ADC2_Init();
   /* USER CODE BEGIN 2 */
   HAL_GPIO_WritePin(GPIOD, leds[0], GPIO_PIN_SET);
   HAL_Delay(10);
@@ -432,6 +521,12 @@ int main(void)
   lcd_print("Basliyor...");
   HAL_Delay(1000);
 
+
+  ADC2->LTR = ESIK_DUSUK;    /* watchdog alt eşiğini CubeMX'teki değer yerine koddaki tanımdan al */
+  HAL_ADC_Start(&hadc2);     /* 5V izlemeyi başlat (kesintisiz; watchdog kesmesi CubeMX ayarında açık) */
+
+  uint8_t oncekiKesik = 0;
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -468,6 +563,8 @@ int main(void)
 
 	        uint16_t isik = isik_oku();
 	        printf("Isik: %4u / 4095  (%4lu mV)\n", isik, (uint32_t)isik * 3000u / 4095u);
+
+	        printf("5V hatti: %lu mV  (filtrelenen gecici dusus: %lu)\n", hat5v_mv(), geciciDusus);
 
 	        int16_t x, y, z;
 	        accel_read_xyz(&x, &y, &z);
@@ -525,6 +622,20 @@ int main(void)
 	      }
 	    }
 
+
+	    /* Güç durumu değiştiyse bildir (karar kesmede verildi, burada sadece yazıyoruz) */
+	    {
+	      uint8_t simdiKesik = (gucDurum == GUC_KESIK);
+	      if (simdiKesik && !oncekiKesik)
+	      {
+	        printf("!!! GUC KESINTISI (t = %lu ms)\n", gucKesintiMs);
+	      }
+	      else if (!simdiKesik && oncekiKesik)
+	      {
+	        printf("Guc geri geldi (%lu mV)\n", hat5v_mv());
+	      }
+	      oncekiKesik = simdiKesik;
+	    }
 	  }
   /* USER CODE END 3 */
 }
@@ -623,6 +734,71 @@ static void MX_ADC1_Init(void)
   /* USER CODE BEGIN ADC1_Init 2 */
 
   /* USER CODE END ADC1_Init 2 */
+
+}
+
+/**
+  * @brief ADC2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_ADC2_Init(void)
+{
+
+  /* USER CODE BEGIN ADC2_Init 0 */
+
+  /* USER CODE END ADC2_Init 0 */
+
+  ADC_AnalogWDGConfTypeDef AnalogWDGConfig = {0};
+  ADC_ChannelConfTypeDef sConfig = {0};
+
+  /* USER CODE BEGIN ADC2_Init 1 */
+
+  /* USER CODE END ADC2_Init 1 */
+
+  /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
+  */
+  hadc2.Instance = ADC2;
+  hadc2.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
+  hadc2.Init.Resolution = ADC_RESOLUTION_12B;
+  hadc2.Init.ScanConvMode = DISABLE;
+  hadc2.Init.ContinuousConvMode = ENABLE;
+  hadc2.Init.DiscontinuousConvMode = DISABLE;
+  hadc2.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
+  hadc2.Init.ExternalTrigConv = ADC_SOFTWARE_START;
+  hadc2.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc2.Init.NbrOfConversion = 1;
+  hadc2.Init.DMAContinuousRequests = DISABLE;
+  hadc2.Init.EOCSelection = ADC_EOC_SEQ_CONV;
+  if (HAL_ADC_Init(&hadc2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure the analog watchdog
+  */
+  AnalogWDGConfig.WatchdogMode = ADC_ANALOGWATCHDOG_SINGLE_REG;
+  AnalogWDGConfig.HighThreshold = 4095;
+  AnalogWDGConfig.LowThreshold = 2662;
+  AnalogWDGConfig.Channel = ADC_CHANNEL_11;
+  AnalogWDGConfig.ITMode = ENABLE;
+  if (HAL_ADC_AnalogWDGConfig(&hadc2, &AnalogWDGConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
+  */
+  sConfig.Channel = ADC_CHANNEL_11;
+  sConfig.Rank = 1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_84CYCLES;
+  if (HAL_ADC_ConfigChannel(&hadc2, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN ADC2_Init 2 */
+
+  /* USER CODE END ADC2_Init 2 */
 
 }
 

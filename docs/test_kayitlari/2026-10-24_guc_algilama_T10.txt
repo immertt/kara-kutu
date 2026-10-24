@@ -1,0 +1,103 @@
+T10 - Guc kesintisi algilama testi - ham konsol ciktisi (2026-10-24, 01_blink, dal h5-guc)
+Yontem: ADC2_IN11 (PC1) surekli olcum + analog watchdog (alt esik 2457 = 3,6 V, ADC2->LTR ile koddan),
+        TIM6 1 ms kesmesinde 3 ms dogrulama, 3,7 V (2526) ustunde 100 ms kalinca yeniden kurma (histerezis).
+Uygulanan adimlar: (1) ~25 s hicbir seye dokunmadan bekleme, (2) breadboard kablolarina elle dokunma,
+        (3) bolucuye 5V getiren kablonun karttaki 5V pininden 2 kez cikarilip takilmasi.
+(Isik/Mesafe/Titresim satirlari ayni anda calisan diger olcumlere aittir.)
+----------------------------------------------------------------------
+RTC: 2026-10-24 14:57:52
+5V hatti: 4290 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:53
+5V hatti: 4298 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:54
+5V hatti: 4298 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:55
+5V hatti: 4300 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:56
+5V hatti: 4300 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:57
+5V hatti: 4306 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:58
+5V hatti: 4298 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:57:59
+5V hatti: 4290 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:00
+5V hatti: 4294 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:01
+5V hatti: 4302 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:02
+5V hatti: 4304 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:03
+5V hatti: 4306 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:04
+5V hatti: 4306 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:05
+5V hatti: 4306 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:06
+5V hatti: 4304 mV  (filtrelenen gecici dusus: 0)
+Titresim! 32 kenar / 200 ms
+RTC: 2026-10-24 14:58:07
+5V hatti: 4280 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:08
+5V hatti: 4290 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:09
+5V hatti: 4292 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:10
+5V hatti: 4288 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:11
+5V hatti: 4302 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:12
+5V hatti: 4294 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:13
+5V hatti: 4298 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:14
+5V hatti: 4318 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:15
+5V hatti: 4294 mV  (filtrelenen gecici dusus: 0)
+RTC: 2026-10-24 14:58:16
+5V hatti: 4294 mV  (filtrelenen gecici dusus: 0)
+!!! GUC KESINTISI (t = 26259 ms)                       <- 1. kasitli kesinti
+RTC: 2026-10-24 14:58:17
+5V hatti: 2 mV  (filtrelenen gecici dusus: 2)
+... (14:58:18 - 14:58:30 arasi 0-10 mV)
+RTC: 2026-10-24 14:58:31
+5V hatti: 4256 mV  (filtrelenen gecici dusus: 2)
+Guc geri geldi (4136 mV)
+RTC: 2026-10-24 14:58:32
+5V hatti: 4256 mV  (filtrelenen gecici dusus: 2)
+RTC: 2026-10-24 14:58:33
+5V hatti: 4226 mV  (filtrelenen gecici dusus: 2)
+RTC: 2026-10-24 14:58:34
+5V hatti: 4246 mV  (filtrelenen gecici dusus: 6)
+RTC: 2026-10-24 14:58:35
+5V hatti: 4246 mV  (filtrelenen gecici dusus: 6)
+RTC: 2026-10-24 14:58:36
+5V hatti: 4262 mV  (filtrelenen gecici dusus: 6)
+!!! GUC KESINTISI (t = 46299 ms)                       <- 2. kasitli kesinti
+RTC: 2026-10-24 14:58:37
+5V hatti: 0 mV  (filtrelenen gecici dusus: 6)
+... (14:58:38 - 14:58:44 arasi 0-14 mV)
+Guc geri geldi (4088 mV)
+RTC: 2026-10-24 14:58:45
+5V hatti: 4186 mV  (filtrelenen gecici dusus: 6)
+!!! GUC KESINTISI (t = 54968 ms)                       <- kablo geri takilirken temas (degerlendirme: breadboard/konnektor)
+RTC: 2026-10-24 14:58:46
+5V hatti: 6 mV  (filtrelenen gecici dusus: 6)
+Titresim! 16 kenar / 200 ms
+Guc geri geldi (4086 mV)
+RTC: 2026-10-24 14:58:47
+5V hatti: 4196 mV  (filtrelenen gecici dusus: 6)
+Titresim! 51 kenar / 200 ms
+RTC: 2026-10-24 14:58:48
+5V hatti: 4166 mV  (filtrelenen gecici dusus: 6)
+Titresim! 1 kenar / 200 ms
+RTC: 2026-10-24 14:58:49
+5V hatti: 4064 mV  (filtrelenen gecici dusus: 6)
+RTC: 2026-10-24 14:58:50
+5V hatti: 4210 mV  (filtrelenen gecici dusus: 11)
+!!! GUC KESINTISI (t = 59824 ms)                       <- el kablolar/HC-SR04 civarinda (degerlendirme: breadboard temasi)
+Guc geri geldi (3822 mV)
+RTC: 2026-10-24 14:58:51
+5V hatti: 3982 mV  (filtrelenen gecici dusus: 23)
+RTC: 2026-10-24 14:58:52
+5V hatti: 3984 mV  (filtrelenen gecici dusus: 23)

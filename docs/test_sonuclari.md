@@ -10,12 +10,14 @@
 |---|---|---|---|
 | D1 | 2026-10-22 | STM32 dahili flash deneyi | 128 KB silme **1123 ms**, CPU donuyor |
 | D5 | 2026-10-24 | LDR ışık sensörü (gerilim bölücü + ADC) | Karanlık ~470 · oda ~1650 · fener ~3900 (/4095) |
+| D6 | 2026-10-24 | 5V hattı ölçümü + ADC kalibrasyonu | Hat **4,14 V** (5 V değil!) · ADC–multimetre farkı **~%1** |
 | T1 | 2026-10-22 | KKFS birim testleri | **152 / 152** kontrol geçti |
 | T2 | 2026-10-22 | **10.000 rastgele elektrik kesintisi** | **0 ihlal** (1.452.064 kayıt) |
 | T3 | 2026-10-22 | Mutasyon testi (testin testi) | Bilerek eklenen hata **yakalandı** (5.658 ihlal) |
 | T4 | 2026-10-22 | Okuma + zaman sorgusu (ikili arama) | 2047 segmentte **11 başlık** okuma (doğrusal: 2047) |
 | T2b | 2026-10-22 | 10.000 kesinti testinin tekrarı + **K5** (okuyucu) | **0 ihlal** (K1–K5), 179 / 179 |
 | T5 | 2026-10-24 | Ring buffer + **tampon boyutu yeterliliği** (en kötü durum simülasyonu) | En yüksek doluluk **40 / 64**, **0 kayıp**; 199 / 199 |
+| T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
 
@@ -63,6 +65,36 @@ Multimetreyle (Ω kademesi) yapılan ön denemede de aynı eğilim gözlendi: ka
 **Neden 10 kΩ?** Sabit direnç, oda ışığındaki LDR direncine yakın seçildi. Böylece oda ışığında gerilim ölçeğin
 ortasında kalır ve ölçüm hem aydınlığa hem karanlığa doğru hassas olur. Parmakla kapatmak tam karanlık sağlamadığı
 için alt değer 0'a inmedi.
+
+---
+
+## D6 — 5V hattı ölçümü ve ADC kalibrasyonu
+
+| | |
+|---|---|
+| **Tarih** | 2026-10-24 |
+| **Kod** | `01_blink`, dal `h5-guc` (`hat5v_mv()`, ADC2 sürekli ölçüm + analog watchdog) |
+| **Devre** | `kart 5V — 10 kΩ — [PC1 = ADC2_IN11] — 10 kΩ — GND` (bölücü oranı 1/2) |
+| **Referans ölçüm** | Sunline DT-830D multimetre, DCV 20 V kademesi |
+
+| Ölçüm | Değer |
+|---|---|
+| Multimetre (5V hattı – GND) | **4,14 V** |
+| ADC (`ham × 3000 / 4095 × 2`) | **4,176 – 4,198 V** |
+| Fark | +36 … +58 mV (**≈ %1**) |
+
+**Bulgu 1: "5V hattı" gerçekte ≈ 4,15 V.** USB'den gelen gerilim, kartın içindeki bir diyottan geçtiği için ~0,8 V düşüyor
+(ayrıca dizüstü bilgisayar USB çıkışı tam 5,00 V vermiyor). Bu diyot sayesinde, eklenecek kondansatörün enerjisi USB tarafına geri akmaz.
+
+**Bulgu 2: Tasarım varsayımı düzeltildi.** İlk analog watchdog eşiği 4,4 V seçilmişti (5V hattının ~4,7 V olacağı varsayımıyla).
+Normal çalışma gerilimi zaten eşiğin altında olduğu için sistem açılır açılmaz **yanlış alarm** verdi. Eşik **3,9 V'a** indirildi
+(ADC = 2662) ve yeniden kurma için **4,0 V** histerezisi eklendi.
+
+**Etkisi:** Tasarımdaki kondansatör hesabı (tasarim.md, Bölüm 8) 4,7 V → 3,2 V aralığını varsayıyordu. Gerçek kullanılabilir aralık
+yaklaşık **3,9 V → 3,3 V**; yani kesinti uyarısından kapanmaya kadarki süre tahminden kısa olacak. **D4** ölçümüyle doğrulanacak.
+
+**Hassasiyet:** ADC'nin ~%1 yüksek okuması, referans geriliminin (VDDA) tam 3,000 V varsayılmasından kaynaklanıyor olabilir.
+Eşik seçimi için bu hassasiyet fazlasıyla yeterli.
 
 ---
 
@@ -260,6 +292,49 @@ ve yazma tarafının davranışı değişmemiştir. Bu, değişikliğin yazma ta
 **Bilinen sınır:** Kilitsiz yapının doğruluğu derleyici bariyerine (`atomic_signal_fence`) dayanır. Bu tür sıralama hataları
 PC testleriyle pratikte yakalanamaz; doğruluğu tasarım gerekçesine dayanır. Tek çekirdekli Cortex-M4'te yeterlidir;
 DMA ya da çok çekirdekli bir sistemde donanım bariyeri (`__DMB`) gerekir.
+
+---
+
+## T10 — Güç kesintisi algılama
+
+| | |
+|---|---|
+| **Tarih** | 2026-10-24 |
+| **Kod** | `01_blink`, dal `h5-guc` — `HAL_ADC_LevelOutOfWindowCallback`, `guc_izle_1ms` |
+| **Devre** | `kart 5V pini — 10 kΩ — [PC1 = ADC2_IN11] — 10 kΩ — GND` (bölücü 1/2) |
+| **Ham çıktı** | `docs/test_kayitlari/2026-10-24_guc_algilama_T10.txt` |
+
+### Yöntem
+- **ADC2** kesintisiz ölçüm yapar; **analog watchdog** değer alt eşiğin altına düştüğü anda kesme üretir (donanım karşılaştırması).
+- Watchdog yalnızca **şüphe** bildirir. Kararı **TIM6'nın 1 ms kesmesi** verir: değer **3 ms boyunca** hep eşiğin altında kalırsa
+  gerçek kesinti; daha önce normale dönerse **geçici düşüş** olarak sayılır ve watchdog yeniden kurulur
+  (butondaki titreşim filtresiyle aynı fikir).
+- **Histerezis:** alarm 3,6 V'ta (ADC 2457), yeniden kurma ancak 100 ms boyunca 3,7 V (ADC 2526) üstünde kalınca.
+- Eşik tek bir yerde tanımlı: açılışta CubeMX'in değeri `ADC2->LTR = ESIK_DUSUK;` ile donanım register'ına yazılarak ezilir.
+
+### Geliştirme sürecinde bulunan ve giderilen sorunlar
+| Sorun | Sebep | Çözüm |
+|---|---|---|
+| Açılışta yanlış alarm | İlk eşik (4,4 V), gerçek hat geriliminin (≈4,15–4,3 V, D6) üstündeydi | Eşik düşürüldü |
+| Alarm "fırtınası" (yarım saniyede onlarca alarm) | Watchdog tek bir ADC örneğindeki µs'lik düşüşte tetikleniyordu; ayrıca alarmda çalan buzzer'ın akım darbeleri yeni düşüşler üretip kendini besleyen bir döngü oluşturuyordu | 3 ms doğrulama filtresi; alarmda buzzer kaldırıldı |
+| Kablolara dokununca saniyelerce düşük okuma | Ölçüm yolundaki breadboard temas direnci (5V, 4 temas noktasından geçiyordu) | 5V doğrudan kart pininden alındı; geliştirme eşikleri 3,6 / 3,7 V'a çekildi |
+
+### Sonuç
+| Aşama | Sonuç |
+|---|---|
+| ~25 s hiçbir şeye dokunmadan | Hat 4,29–4,31 V'ta sabit, **0 alarm, 0 geçici düşüş** |
+| Breadboard kablolarına elle dokunma | Alarm yok |
+| Kasıtlı kesinti 1 ve 2 (kablo kart pininden çekildi) | **2 / 2 algılandı**; her ikisinde de geri takınca "güç geri geldi" doğru bildirildi |
+| Filtrelenen geçici düşüş (tüm test) | 23 |
+| Ek olaylar | 2 olay breadboard temasına bağlandı (kablo geri takılırken / el kabloların yakınındayken) |
+
+**Not:** Bu aşamada multimetreyle yapılan noktasal ölçümler (kart 5V pini ≈4,39 V, breadboard ≈4,30 V, bölücü orta noktası ≈2,12 V)
+problar elle tutulduğu için **yaklaşık** değerlerdir ve kesin veri olarak kullanılmamıştır. Yalnızca "kartın kendi 5V'u sağlam,
+kayıp ölçüm yolunda" sonucunu nitel olarak desteklerler.
+
+**Geçerlilik sınırı:** Breadboard düzeneğinde kablolar elle oynatıldığında bağlantı kısa süre gerçekten kopabildiği için
+yazılımın ayırt edemeyeceği olaylar oluşabilmektedir. Final düzenekte (dış 5V + 1N5819 ile hat ≈4,7 V, sağlam bağlantılar)
+eşikler 4,4 / 4,5 V'a yükseltilecek ve test tekrarlanacaktır.
 
 ---
 

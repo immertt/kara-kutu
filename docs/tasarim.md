@@ -296,6 +296,10 @@ Ayrı bir indeks yapısı tutmaya gerek yoktur; indeks zaten segment başlıklar
 - **Kesme geldiğinde:** LCD arka ışığı kapatılır (akımı düşürmek için), ring buffer'daki tüm kayıtlar
   ve bir `0xA3` "güç kaybı" kaydı flash'a yazılır.
 
+> ⚠️ **Güncelleme (2026-10-24, ölçüm D6):** Kartın 5V hattı USB'den bir diyotla beslendiği için gerçekte **≈ 4,15 V**'tur.
+> Watchdog eşiği 4,4 V yerine **3,9 V** (yeniden kurma 4,0 V, histerezis) seçildi. Aşağıdaki hesap 4,7 V varsayımıyla
+> yapılmıştı; kullanılabilir aralık gerçekte ~3,9 → 3,3 V'tur ve sonuç D4 ölçümüyle güncellenecektir.
+
 **Kondansatör hesabı (ön tahmin, ölçülerek doğrulanacak):**
 
 - Yük akımı ≈ 150 mA; boşaltılacak en kötü durum: 64 kayıt = 2 KB = 8 sayfa × 3 ms (maks.) ≈ **25 ms**.
