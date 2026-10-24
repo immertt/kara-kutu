@@ -1,0 +1,20 @@
+﻿=== KKFS PC testleri ===
+[CRC32]
+[Flash kurallari]
+[Kayit formati]
+[Kesinti: yazma sirasinda]
+[Kesinti: silme sirasinda]
+[kkfs_format]
+[kkfs_mount]
+[kkfs_ekle]
+[Okuma ve zaman sorgusu]
+  2047 segmentte zaman sorgusu: 11 baslik okundu (dogrusal arama: 2047)
+[Ring buffer]
+[Tampon boyutu (T5): 100 Hz, her silme 400 ms]
+  200000 kayit uretildi, 1575 sektor silme (her biri 400 ms varsayildi)
+  en yuksek doluluk: 40 / 64 yuva, kayip: 0
+[Rastgele kesinti: 10000 tur, tohum 2026]
+  10000 kesinti, 1452064 kayit onaylandi, 11508 segment acildi, 11751 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0
+
+SONUC: 199 kontrol gecti, 0 kontrol kaldi

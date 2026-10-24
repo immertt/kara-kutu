@@ -5,7 +5,7 @@ cd /d "%~dp0"
 if not exist build mkdir build
 
 gcc -std=c11 -Wall -Wextra -pedantic -O1 -g -Iinclude -Itest_pc ^
-    src\kk_crc32.c src\kk_kayit.c src\kkfs.c ^
+    src\kk_crc32.c src\kk_kayit.c src\kkfs.c src\ringbuf.c ^
     test_pc\flash_sim.c test_pc\test_main.c ^
     -o build\kkfs_test.exe
 if errorlevel 1 (

@@ -10,6 +10,7 @@
 #include "kk_crc32.h"
 #include "kk_kayit.h"
 #include "kkfs.h"
+#include "ringbuf.h"
 #include "flash_sim.h"
 
 static unsigned gecen = 0, kalan = 0;
@@ -634,6 +635,139 @@ static void test_okuma(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* RING BUFFER */
+
+static kk_kayit_t t_isaretli(uint32_t isaret)
+{
+    kk_kayit_t k;
+    memset(&k, 0, sizeof(k));
+    k.tip = KK_TIP_ORNEK;
+    k.sira_no = isaret;          /* tampon testlerinde sıra no'yu "işaret" olarak kullanıyoruz */
+    return k;
+}
+
+static void test_ringbuf(void)
+{
+    static ringbuf_t rb;
+    kk_kayit_t k;
+    int hepsi_ok;
+    uint32_t i;
+
+    printf("[Ring buffer]\n");
+
+    /* 1) Boş tampon */
+    rb_baslat(&rb);
+    KONTROL(rb_doluluk(&rb) == 0);
+    KONTROL(rb_al(&rb, &k) == 0);
+
+    /* 2) İlk giren ilk çıkar (FIFO) */
+    hepsi_ok = 1;
+    for (i = 1; i <= 10; i++) { k = t_isaretli(i); if (!rb_koy(&rb, &k)) hepsi_ok = 0; }
+    KONTROL(hepsi_ok && rb_doluluk(&rb) == 10);
+    for (i = 1; i <= 10; i++) { if (!rb_al(&rb, &k) || k.sira_no != i) hepsi_ok = 0; }
+    KONTROL(hepsi_ok && rb_doluluk(&rb) == 0);
+
+    /* 3) Dolu tampon: 65. kayıt reddedilmeli ve sayılmalı, eldekiler bozulmamalı */
+    rb_baslat(&rb);
+    hepsi_ok = 1;
+    for (i = 1; i <= RB_KAPASITE; i++) { k = t_isaretli(i); if (!rb_koy(&rb, &k)) hepsi_ok = 0; }
+    KONTROL(hepsi_ok);
+    k = t_isaretli(999);
+    KONTROL(rb_koy(&rb, &k) == 0);
+    KONTROL(rb.kayip == 1);
+    KONTROL(rb.en_yuksek == RB_KAPASITE);
+    for (i = 1; i <= RB_KAPASITE; i++) { if (!rb_al(&rb, &k) || k.sira_no != i) hepsi_ok = 0; }
+    KONTROL(hepsi_ok);
+    KONTROL(rb_al(&rb, &k) == 0);                       /* 999 tampona hiç girmedi */
+
+    /* 4) Sayaçlar uint32_t sınırını aşıp 0'a dönerken de doğru çalışmalı */
+    rb_baslat(&rb);
+    rb.bas = rb.son = 0xFFFFFFF0u;                      /* taşmaya 16 adım kala */
+    hepsi_ok = 1;
+    for (i = 1; i <= 50; i++) {                         /* koy-koy-al: sayaçlar 0'ı geçecek */
+        kk_kayit_t a = t_isaretli(2 * i - 1), b = t_isaretli(2 * i);
+        rb_koy(&rb, &a); rb_koy(&rb, &b);
+        if (!rb_al(&rb, &k) || k.sira_no != i) hepsi_ok = 0;
+    }
+    KONTROL(hepsi_ok);
+    KONTROL(rb.bas < 0x100u);                           /* gerçekten taştı mı */
+    KONTROL(rb_doluluk(&rb) == 50);                     /* bas - son taşmadan sonra da doğru */
+    for (i = 51; i <= 100; i++) { if (!rb_al(&rb, &k) || k.sira_no != i) hepsi_ok = 0; }
+    KONTROL(hepsi_ok && rb_doluluk(&rb) == 0);
+
+    /* 5) Rastgele sırayla üretici/tüketici adımları (kesmenin her an gelebilmesini taklit eder):
+     *    hiçbir kayıt sessizce kaybolmamalı, sıra hiç bozulmamalı */
+    {
+        uint32_t rng = 77, uretilen = 0, alinan = 0, son_alinan = 0;
+        int sira_dogru = 1;
+        rb_baslat(&rb);
+        for (uint32_t adim = 0; adim < 1000000u; adim++) {
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            if ((rng & 0xFF) < 130) {                    /* üretici biraz daha sık: tampon zaman zaman dolsun */
+                k = t_isaretli(++uretilen);
+                rb_koy(&rb, &k);
+            } else if (rb_al(&rb, &k)) {
+                if (k.sira_no <= son_alinan) sira_dogru = 0;
+                son_alinan = k.sira_no;
+                alinan++;
+            }
+        }
+        KONTROL(sira_dogru);
+        KONTROL(uretilen == alinan + rb_doluluk(&rb) + rb.kayip);   /* her kayıt hesapta */
+        KONTROL(rb.kayip > 0);                                       /* senaryo gerçekten dolmayı denedi */
+    }
+}
+
+/* T5: Tampon boyutu yeterli mi? Zamana dayalı simülasyon (1 adım = 10 ms).
+ *   Üretici: her adımda 1 kayıt (olay modu, 100 Hz).
+ *   Tüketici: boştayken tampondaki her şeyi KKFS'ye yazar; ancak bir kayıt yeni segment açtırırsa
+ *   (sektör silme) EN KÖTÜ durum varsayılır: 400 ms = 40 adım boyunca meşgul kalır. */
+static void test_tampon_boyutu(void)
+{
+    static ringbuf_t rb;
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs;
+    kk_kayit_t k;
+    uint32_t mesgul_bitis = 0, silme_adedi = 0;
+    const uint32_t ADIM = 200000u;                     /* 2000 s = ~33 dakika */
+    const uint32_t SILME_ADIM = 40u;                   /* 400 ms / 10 ms */
+
+    printf("[Tampon boyutu (T5): 100 Hz, her silme 400 ms]\n");
+    flash_sim_olustur(&sim, 64, 41);
+    kkfs_format(f, T_FMT);
+    kkfs_mount(&fs, f);
+    rb_baslat(&rb);
+
+    for (uint32_t t = 0; t < ADIM; t++) {
+        /* Kesme: her 10 ms'de bir kayıt üret */
+        memset(&k, 0, sizeof(k));
+        k.tip = KK_TIP_ORNEK;
+        k.zaman_s = 1792000000u + t / 100u;
+        rb_koy(&rb, &k);
+
+        /* Ana döngü: meşgul değilse tamponu boşalt */
+        while (t >= mesgul_bitis && rb_al(&rb, &k)) {
+            uint32_t onceki_segment = fs.segment_sira;
+            kkfs_ekle(&fs, &k);
+            if (fs.segment_sira != onceki_segment) {   /* bu kayıt sektör sildirdi */
+                silme_adedi++;
+                mesgul_bitis = t + SILME_ADIM;
+            }
+        }
+    }
+
+    printf("  %lu kayit uretildi, %lu sektor silme (her biri 400 ms varsayildi)\n",
+           (unsigned long)ADIM, (unsigned long)silme_adedi);
+    printf("  en yuksek doluluk: %lu / %lu yuva, kayip: %lu\n",
+           (unsigned long)rb.en_yuksek, (unsigned long)RB_KAPASITE, (unsigned long)rb.kayip);
+    KONTROL(rb.kayip == 0);
+    KONTROL(rb.en_yuksek <= RB_KAPASITE);
+    KONTROL(rb.en_yuksek >= SILME_ADIM);               /* simülasyon gerçekten en kötü durumu yaşadı */
+    flash_sim_yok_et(&sim);
+}
+
+/* ------------------------------------------------------------------ */
 /* RASTGELE KESİNTİ TESTİ
  *
  * "Denetçi" (t_denetle) flash'ı KKFS'nin kodunu KULLANMADAN tarar: geçerli segmentleri
@@ -784,6 +918,8 @@ int main(void)
     test_mount();
     test_ekle();
     test_okuma();
+    test_ringbuf();
+    test_tampon_boyutu();
     test_rastgele_kesinti(10000u, 2026u);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);

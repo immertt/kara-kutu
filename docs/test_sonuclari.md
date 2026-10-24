@@ -14,6 +14,7 @@
 | T3 | 2026-10-22 | Mutasyon testi (testin testi) | Bilerek eklenen hata **yakalandı** (5.658 ihlal) |
 | T4 | 2026-10-22 | Okuma + zaman sorgusu (ikili arama) | 2047 segmentte **11 başlık** okuma (doğrusal: 2047) |
 | T2b | 2026-10-22 | 10.000 kesinti testinin tekrarı + **K5** (okuyucu) | **0 ihlal** (K1–K5), 179 / 179 |
+| T5 | 2026-10-24 | Ring buffer + **tampon boyutu yeterliliği** (en kötü durum simülasyonu) | En yüksek doluluk **40 / 64**, **0 kayıp**; 199 / 199 |
 
 ---
 
@@ -191,6 +192,52 @@ ve yazma tarafının davranışı değişmemiştir. Bu, değişikliğin yazma ta
 
 ---
 
+## T5 — Ring buffer ve tampon boyutu yeterliliği
+
+| | |
+|---|---|
+| **Tarih** | 2026-10-24 |
+| **Kod** | `kkfs/include/ringbuf.h`, `kkfs/src/ringbuf.c` — dal `h3-ringbuf`, commit mesajı *"H3: ring buffer (SPSC, kilitsiz) + T5 tampon boyutu simulasyonu"* |
+| **Ortam** | T1 ile aynı; `ringbuf.c` ayrıca STM32 derleyicisiyle (arm-none-eabi-gcc 14.3, Cortex-M4, `-O2 -pedantic`) uyarısız derlendi |
+| **Ham çıktı** | `docs/test_kayitlari/2026-10-24_ringbuf_ve_T5.txt` |
+| **Sonuç** | **199 / 199** kontrol geçti |
+
+### Ring buffer doğruluk testleri
+| Senaryo | Sonuç |
+|---|---|
+| Boş tampon | Alınacak kayıt yok |
+| İlk giren ilk çıkar (FIFO) | 10 kayıt, aynı sırayla |
+| Dolu tampon (64 yuva) | 65. kayıt reddedildi, `kayip = 1`, eldeki 64 kayıt bozulmadı |
+| Sayaçların `uint32_t` sınırını aşması (`0xFFFFFFF0` → `0x54`) | Sıra ve doluluk (`bas − son`) taşmadan sonra da doğru |
+| 1.000.000 adımlık rastgele üretici/tüketici sırası | Sıra hiç bozulmadı; `üretilen = alınan + tamponda + kayıp` (hiçbir kayıt hesap dışı kalmadı) |
+
+### Tampon boyutu simülasyonu (en kötü durum)
+**Soru:** Tasarımda seçilen 64 yuva, flash'ın en yavaş işlemi sırasında gelen kayıtları karşılamaya yetiyor mu?
+
+**Yöntem:** Zamana dayalı simülasyon, 1 adım = 10 ms.
+- **Üretici (kesme):** Her adımda 1 kayıt, yani olay modundaki en yüksek hız olan **100 Hz.**
+- **Tüketici (ana döngü):** Boştayken tampondaki kayıtları KKFS'ye yazar. Bir kayıt yeni segment açtırırsa (sektör silme),
+  her seferinde W25Q64 veri sayfasındaki **en kötü silme süresi olan 400 ms** (40 adım) boyunca meşgul kalır.
+  Gerçekte tipik süre 45 ms'dir; simülasyon bilinçli olarak en kötüyü varsayar.
+
+| Ölçüt | Değer |
+|---|---|
+| Simüle edilen süre | 2.000 s (200.000 kayıt) |
+| Sektör silme (her biri 400 ms) | **1.575** |
+| **En yüksek tampon doluluğu** | **40 / 64 yuva** (%62,5) |
+| Kaybolan kayıt | **0** |
+
+> **Rapor cümlesi:** Ring buffer kapasitesi, olay modundaki en yüksek örnekleme hızı (100 Hz) ve W25Q64'ün
+> en kötü sektör silme süresi (400 ms) varsayılarak 2.000 saniyelik bir simülasyonla sınanmıştır.
+> 1.575 silme işlemi boyunca tampon en fazla 40 yuvaya kadar dolmuş ve hiçbir kayıt kaybolmamıştır.
+> Seçilen 64 yuvalık kapasite, en kötü durumda dahi %37,5 güvenlik payı bırakmaktadır.
+
+**Bilinen sınır:** Kilitsiz yapının doğruluğu derleyici bariyerine (`atomic_signal_fence`) dayanır. Bu tür sıralama hataları
+PC testleriyle pratikte yakalanamaz; doğruluğu tasarım gerekçesine dayanır. Tek çekirdekli Cortex-M4'te yeterlidir;
+DMA ya da çok çekirdekli bir sistemde donanım bariyeri (`__DMB`) gerekir.
+
+---
+
 ## Geçerlilik sınırları (dürüstçe belirtilmesi gerekenler)
 
 | Sınır | Etkisi / plan |
@@ -207,10 +254,10 @@ ve yazma tarafının davranışı değişmemiştir. Bu, değişikliğin yazma ta
 
 | # | Kayıt | Hafta |
 |---|---|---|
-| T7 | Farklı tohumlarla çoklu 10.000 kesinti koşusu | H6 |
 | D2 | W25Q gerçek silme / yazma süreleri (DWT) | H4–H5 |
 | D3 | Mount süresi (gerçek W25Q, dolu flash) | H5 |
 | D4 | Kesinti anında kondansatörün sağladığı süre (ölçüm) | H5 |
-| T4 | Gerçek donanımda otomatik elektrik kesme testi | H6 |
-| T5 | Yazma hızı: KKFS vs LittleFS vs FatFs | H6 |
-| T6 | Yıpranma dağılımı (`silme_sayisi` histogramı) | H6 |
+| T6 | Gerçek donanımda otomatik elektrik kesme testi (Arduino + röle) | H6 |
+| T7 | Yazma hızı: KKFS vs LittleFS vs FatFs | H6 |
+| T8 | Yıpranma dağılımı (`silme_sayisi` histogramı) | H6 |
+| T9 | Farklı tohumlarla çoklu 10.000 kesinti koşusu | H6 |
