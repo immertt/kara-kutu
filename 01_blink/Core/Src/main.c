@@ -41,6 +41,8 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+ADC_HandleTypeDef hadc1;
+
 I2C_HandleTypeDef hi2c3;
 
 SPI_HandleTypeDef hspi1;
@@ -75,6 +77,7 @@ static void MX_TIM3_Init(void);
 static void MX_SPI1_Init(void);
 static void MX_I2C3_Init(void);
 static void MX_TIM2_Init(void);
+static void MX_ADC1_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -319,6 +322,21 @@ static void sonar_trigger(void)
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_RESET);
 }
 
+
+/* LDR gerilim bölücüsünü okur: 0 (karanlık) .. 4095 (çok aydınlık) */
+static uint16_t isik_oku(void)
+{
+  uint16_t deger = 0;
+
+  HAL_ADC_Start(&hadc1);                              /* tek bir dönüşüm başlat */
+  if (HAL_ADC_PollForConversion(&hadc1, 10) == HAL_OK) /* bitmesini bekle (en fazla 10 ms) */
+  {
+    deger = (uint16_t)HAL_ADC_GetValue(&hadc1);
+  }
+  HAL_ADC_Stop(&hadc1);
+  return deger;
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -355,6 +373,7 @@ int main(void)
   MX_SPI1_Init();
   MX_I2C3_Init();
   MX_TIM2_Init();
+  MX_ADC1_Init();
   /* USER CODE BEGIN 2 */
   HAL_GPIO_WritePin(GPIOD, leds[0], GPIO_PIN_SET);
   HAL_Delay(10);
@@ -446,6 +465,9 @@ int main(void)
 	        uint8_t ss = bcd2bin(t[0] & 0x7F), mi = bcd2bin(t[1]), hh = bcd2bin(t[2] & 0x3F);
 	        uint8_t dd = bcd2bin(t[4]), mo = bcd2bin(t[5] & 0x1F), yy = bcd2bin(t[6]);
 	        printf("RTC: 20%02d-%02d-%02d %02d:%02d:%02d\n", yy, mo, dd, hh, mi, ss);
+
+	        uint16_t isik = isik_oku();
+	        printf("Isik: %4u / 4095  (%4lu mV)\n", isik, (uint32_t)isik * 3000u / 4095u);
 
 	        int16_t x, y, z;
 	        accel_read_xyz(&x, &y, &z);
@@ -550,6 +572,58 @@ void SystemClock_Config(void)
   {
     Error_Handler();
   }
+}
+
+/**
+  * @brief ADC1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_ADC1_Init(void)
+{
+
+  /* USER CODE BEGIN ADC1_Init 0 */
+
+  /* USER CODE END ADC1_Init 0 */
+
+  ADC_ChannelConfTypeDef sConfig = {0};
+
+  /* USER CODE BEGIN ADC1_Init 1 */
+
+  /* USER CODE END ADC1_Init 1 */
+
+  /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
+  */
+  hadc1.Instance = ADC1;
+  hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
+  hadc1.Init.Resolution = ADC_RESOLUTION_12B;
+  hadc1.Init.ScanConvMode = DISABLE;
+  hadc1.Init.ContinuousConvMode = DISABLE;
+  hadc1.Init.DiscontinuousConvMode = DISABLE;
+  hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
+  hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
+  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.DMAContinuousRequests = DISABLE;
+  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+  if (HAL_ADC_Init(&hadc1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
+  */
+  sConfig.Channel = ADC_CHANNEL_12;
+  sConfig.Rank = 1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_84CYCLES;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN ADC1_Init 2 */
+
+  /* USER CODE END ADC1_Init 2 */
+
 }
 
 /**

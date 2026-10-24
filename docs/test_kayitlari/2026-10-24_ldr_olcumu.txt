@@ -1,0 +1,49 @@
+LDR (GL5528) + 10 kOhm gerilim bolucu, PC2 / ADC1_IN12, 12 bit, 84 cycles - ham konsol ciktisi (2026-10-24)
+Devre: 3V -- LDR -- [PC2] -- 10k -- GND   (yuksek deger = aydinlik)
+Denenen durumlar sirasiyla: oda isigi -> LDR parmakla kapali -> oda isigi -> telefon feneri -> oda isigi
+(HC-SR04 "Mesafe" satirlari ayni anda calisan baska bir olcume aittir.)
+----------------------------------------------------------------------
+RTC: 2026-10-24 13:55:47
+Isik: 1674 / 4095  (1226 mV)
+RTC: 2026-10-24 13:55:48
+Isik: 1670 / 4095  (1223 mV)
+RTC: 2026-10-24 13:55:49
+Isik: 1652 / 4095  (1210 mV)
+RTC: 2026-10-24 13:55:50
+Isik: 1544 / 4095  (1131 mV)
+RTC: 2026-10-24 13:55:51
+Isik:  560 / 4095  ( 410 mV)
+RTC: 2026-10-24 13:55:52
+Isik:  480 / 4095  ( 351 mV)
+RTC: 2026-10-24 13:55:53
+Isik:  494 / 4095  ( 361 mV)
+RTC: 2026-10-24 13:55:54
+Isik:  483 / 4095  ( 353 mV)
+RTC: 2026-10-24 13:55:55
+Isik:  469 / 4095  ( 343 mV)
+RTC: 2026-10-24 13:55:56
+Isik:  448 / 4095  ( 328 mV)
+RTC: 2026-10-24 13:55:57
+Isik: 1556 / 4095  (1139 mV)
+RTC: 2026-10-24 13:55:58
+Isik: 1484 / 4095  (1087 mV)
+RTC: 2026-10-24 13:55:59
+Isik: 2943 / 4095  (2156 mV)
+RTC: 2026-10-24 13:56:00
+Isik: 3878 / 4095  (2841 mV)
+RTC: 2026-10-24 13:56:01
+Isik: 3898 / 4095  (2855 mV)
+RTC: 2026-10-24 13:56:02
+Isik: 3906 / 4095  (2861 mV)
+RTC: 2026-10-24 13:56:03
+Isik: 3904 / 4095  (2860 mV)
+RTC: 2026-10-24 13:56:04
+Isik: 3904 / 4095  (2860 mV)
+RTC: 2026-10-24 13:56:05
+Isik: 1076 / 4095  ( 788 mV)
+RTC: 2026-10-24 13:56:06
+Isik: 1354 / 4095  ( 991 mV)
+RTC: 2026-10-24 13:56:07
+Isik: 1371 / 4095  (1004 mV)
+RTC: 2026-10-24 13:56:08
+Isik: 1386 / 4095  (1015 mV)

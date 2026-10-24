@@ -9,6 +9,7 @@
 | # | Tarih | Kayıt | Sonuç |
 |---|---|---|---|
 | D1 | 2026-10-22 | STM32 dahili flash deneyi | 128 KB silme **1123 ms**, CPU donuyor |
+| D5 | 2026-10-24 | LDR ışık sensörü (gerilim bölücü + ADC) | Karanlık ~470 · oda ~1650 · fener ~3900 (/4095) |
 | T1 | 2026-10-22 | KKFS birim testleri | **152 / 152** kontrol geçti |
 | T2 | 2026-10-22 | **10.000 rastgele elektrik kesintisi** | **0 ihlal** (1.452.064 kayıt) |
 | T3 | 2026-10-22 | Mutasyon testi (testin testi) | Bilerek eklenen hata **yakalandı** (5.658 ihlal) |
@@ -38,6 +39,30 @@
 
 **Sonuç:** Kod da aynı flash'ta olduğu için silme sırasında işlemci komut okuyamıyor ve **1,1 s boyunca tamamen donuyor**;
 kesmeler işlenemiyor. Kayıtlar dahili flash'a yazılırsa kaza anında sistem kör kalabilir → **harici W25Q flash kararı** (tasarim.md, Bölüm 3).
+
+---
+
+## D5 — LDR ışık sensörü ölçümü
+
+| | |
+|---|---|
+| **Tarih** | 2026-10-24 |
+| **Kod** | `01_blink`, dal `h2-isik` (`isik_oku()`) |
+| **Devre** | `3V — LDR (GL5528) — [PC2] — 10 kΩ — GND` · PC2 = ADC1_IN12, 12 bit, örnekleme 84 cycle |
+| **Ham çıktı** | `docs/test_kayitlari/2026-10-24_ldr_olcumu.txt` |
+
+| Durum | ADC (0–4095) | Gerilim | Hesaplanan LDR direnci* |
+|---|---|---|---|
+| LDR parmakla kapalı | ~470 | ~0,35 V | ~77 kΩ |
+| Oda ışığı | ~1650 | ~1,21 V | ~15 kΩ |
+| Telefon feneri | ~3900 | ~2,86 V | ~0,5 kΩ |
+
+\* `R_LDR = 10 kΩ × (4095 / ADC − 1)`. Oda ışığındaki ~15 kΩ, GL5528'in veri sayfasındaki 10–20 kΩ aralığıyla uyumludur.
+Multimetreyle (Ω kademesi) yapılan ön denemede de aynı eğilim gözlendi: kapatınca direnç yükseldi, fenerde düştü.
+
+**Neden 10 kΩ?** Sabit direnç, oda ışığındaki LDR direncine yakın seçildi. Böylece oda ışığında gerilim ölçeğin
+ortasında kalır ve ölçüm hem aydınlığa hem karanlığa doğru hassas olur. Parmakla kapatmak tam karanlık sağlamadığı
+için alt değer 0'a inmedi.
 
 ---
 
