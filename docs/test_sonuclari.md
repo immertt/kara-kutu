@@ -17,6 +17,7 @@
 | T4 | 2026-10-22 | Okuma + zaman sorgusu (ikili arama) | 2047 segmentte **11 başlık** okuma (doğrusal: 2047) |
 | T2b | 2026-10-22 | 10.000 kesinti testinin tekrarı + **K5** (okuyucu) | **0 ihlal** (K1–K5), 179 / 179 |
 | T5 | 2026-10-24 | Ring buffer + **tampon boyutu yeterliliği** (en kötü durum simülasyonu) | En yüksek doluluk **40 / 64**, **0 kayıp**; 199 / 199 |
+| T2c | 2026-11-15 | T1–T5 tekrarı, **farklı derleyici** (GCC 16.2, 64-bit, temiz kurulum) | **199 / 199**, sayılar T2b ile birebir aynı |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -292,6 +293,21 @@ ve yazma tarafının davranışı değişmemiştir. Bu, değişikliğin yazma ta
 **Bilinen sınır:** Kilitsiz yapının doğruluğu derleyici bariyerine (`atomic_signal_fence`) dayanır. Bu tür sıralama hataları
 PC testleriyle pratikte yakalanamaz; doğruluğu tasarım gerekçesine dayanır. Tek çekirdekli Cortex-M4'te yeterlidir;
 DMA ya da çok çekirdekli bir sistemde donanım bariyeri (`__DMB`) gerekir.
+
+---
+
+## T2c — Tekrarlanabilirlik: farklı derleyici ve temiz ortam
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-15 |
+| **Ortam** | Bilgisayar formatlandıktan sonra temiz kurulum · **MinGW-W64 GCC 16.2.0 (64-bit, UCRT)** — önceki koşular MinGW GCC 6.3.0 (32-bit) ile yapılmıştı |
+| **Kod** | Değişiklik yok (master, commit `c5b3669`) |
+| **Sonuç** | **199 / 199** kontrol geçti; 10.000 kesinti testinde K1–K5 = 0; tüm sayılar (1.452.064 kayıt, 11.508 segment, 11.751 yarım kayıt, tampon 40/64) önceki koşularla **birebir aynı** |
+
+**Anlamı:** Sonuçlar belirli bir derleyiciye, sürüme ya da 32/64 bit farkına bağlı değildir; aynı tohumla aynı senaryolar
+birebir yeniden üretilmiştir. Kod, tanımsız davranışa (undefined behavior) bağlı gizli bir hata içerseydi farklı
+derleyici ve mimaride sonuçların değişmesi beklenirdi.
 
 ---
 

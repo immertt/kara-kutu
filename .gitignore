@@ -1,6 +1,9 @@
 # CubeIDE'nin bu bilgisayara özel çalışma alanı ayarları
 .metadata/
 
+# Format sonrası CubeIDE kurulumu bu klasöre yapıldı (3,4 GB) - asla depoya girmemeli
+STM32CubeIDE_2.2.0/
+
 # Derleme çıktıları (her derlemede yeniden oluşur)
 **/Debug/
 **/Release/
