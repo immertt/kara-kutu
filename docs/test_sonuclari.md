@@ -26,6 +26,7 @@
 | T12 | 2026-11-30 | **Hızlı mount (ikili arama)** + tüm testlerin ve 10.000 kesinti testlerinin tekrarı (K6 eklendi) | 2047 segmentte en çok **14 başlık** (önce 2047); K6 = 0 (4 kesinti testinde de); **254 / 254** |
 | D12 | 2026-11-30 | Hızlı mount gerçek SD kartta (aynı açılışta eski yöntemle karşılaştırmalı) | Mount **3.050 → 81 ms** (≈ 38 kat), 2.047 → **13 başlık**; sonuç tam taramayla **aynı**; 50 / 50 kayıt doğru |
 | T13 | 2026-12-01 | SD adaptörüne **tek bloklu önbellek** + önbellek tutarlılık testleri, tüm testlerin tekrarı | Karttan okuma 2.281 → **189** blok (1000 kayıt); kesinti testlerinin sonuçları **birebir aynı**; **275 / 275** |
+| D13 | 2026-12-01 | Önbellekli adaptörle gerçek SD kartta mount / ekleme / okuma | Mount 81 → **27 ms** (tam tarama 2.994 ms, sonuç **aynı**); tüm kayıtları okuma 77 → **10 ms**; 70 / 70 kayıt doğru |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -652,6 +653,32 @@ okundu). 10.000 kesinti testleri ise **yakalamadı**: kesintiden sonra KKFS her 
 için bayat kopya hemen önbellekten atılıyor. Yani bu hata bugünkü KKFS'de zarar vermezdi, ama bu durum bir rastlantıdır;
 bu kuralı koruyan, önbellek birim testidir. Gerçek cihazda ise kesintide RAM zaten silindiği için önbellek açılışta
 boştur (`kk_sdflash_baslat`).
+
+---
+
+## D13 — Önbellekli adaptör gerçek SD kartta
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-01 (kartın RTC'si 2026-11-30 23:46 gösteriyordu) |
+| **Kod** | dal `h7-hizli-mount` (T13'teki `kk_sdflash.c`), `main.c` D12 ile aynı + önbellek istatistiği |
+| **Ham kayıt** | `docs/test_kayitlari/D13_onbellek_kart_2026-12-01.txt` |
+
+| Ölçüm | D11 (başlangıç) | D12 (ikili arama) | **D13 (+ önbellek)** |
+|---|---|---|---|
+| Mount | 3.032 ms | 81 ms | **27 ms** |
+| Tüm kayıtları baştan sona okuma | 62 ms (40 kayıt) | 77 ms (50 kayıt) | **10 ms (70 kayıt)** |
+| En uzun tek kayıt ekleme | 6,47 ms | 2,47 ms | 2,45 ms |
+| Tam taramayla karşılaştırma | — | AYNI | **AYNI** (2.994 ms, 2.047 başlık) |
+| Geri okuma | 40 / 40 | 50 / 50 | **70 / 70, boşluk 0, DOĞRU** |
+
+Adaptör: 2.075 blok karttan okundu (≈ 2.048'i karşılaştırma için yapılan tam taramadan), **190 istek önbellekten** karşılandı.
+
+**Yorum:** Mount, başlangıçtaki 3,0 s'ye göre **≈ 112 kat** hızlanmıştır (27 ms ≈ 1 süper blok + 13 başlık + aktif
+segmentin 4 bloğu). "En uzun ekleme" düşmedi, çünkü bu sayı 10 eklemenin **en kötüsüdür**: 64 numaralı kayıt yeni bir
+bloğa (aktif segmentin 5. bloğu) düşer; o blok önbellekte olmadığından önce karttan okunur (≈ 1,5 ms), sonra yazılır
+(≈ 0,9 ms) → ≈ 2,4 ms. Aynı bloğa düşen diğer eklemelerde okuma önbellekten gelir. Ortalama ekleme süresi bu çalıştırmada
+ölçülmedi; ana uygulamada ekleme süresi dağılımı ölçülecektir.
 
 ---
 

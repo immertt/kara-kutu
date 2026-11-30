@@ -961,8 +961,8 @@ int main(void)
       printf("Okunan: %lu kayit (sira no %lu..%lu), bosluk %lu, %lu ms, sonuc %s\n",
              adet, ilk, son, bosluk, HAL_GetTick() - t0,
              (rc == KKFS_BITTI && bosluk == 0 && adet == fs.sonraki_sira_no - ilk) ? "DOGRU" : "HATALI");
-      printf("Adaptor: %lu blok okundu, %lu blok yazildi, %lu yazma atlandi\n",
-             kkfs_sd.okunan_blok, kkfs_sd.yazilan_blok, kkfs_sd.atlanan_yazma);
+      printf("Adaptor: %lu blok karttan okundu, %lu istek onbellekten, %lu blok yazildi, %lu yazma atlandi\n",
+             kkfs_sd.okunan_blok, kkfs_sd.onbellek_isabet, kkfs_sd.yazilan_blok, kkfs_sd.atlanan_yazma);
     }
   }
 
