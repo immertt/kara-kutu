@@ -67,6 +67,8 @@ typedef struct {
     uint32_t en_eski_sektor;     /* en eski (geçerli) segmentin sektörü; 0 = hiç segment yok */
     uint32_t segment_adedi;      /* geçerli segment sayısı (en eskiden aktife kadar) */
     uint32_t atlanan_yuva;       /* mount sırasında atlanan bozuk (yarım) kayıt sayısı */
+    uint32_t mount_baslik_okuma; /* istatistik: mount'ta okunan segment başlığı sayısı */
+    int      mount_ikili;        /* 1: mount ikili aramayla bitti, 0: tam tarama yapıldı */
     int      takili;             /* 1: mount edildi                                */
 } kkfs_t;
 
@@ -92,6 +94,10 @@ int kkfs_format(const kk_flash_t *flash, uint32_t format_kimligi);
  * Mount sonrası, hiç segment yoksa aktif_sektor = 0 ve yazma_ofseti = sector_size olur
  * (ilk kayıt eklenirken yeni bir segment açılır). */
 int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash);
+
+/* kkfs_mount ile aynı sonucu verir ama ikili aramayı hiç denemez, bütün başlıkları okur.
+ * Testlerde karşılaştırma (referans) için ve teşhis amaçlı kullanılır. */
+int kkfs_mount_dogrusal(kkfs_t *fs, const kk_flash_t *flash);
 
 /* Kaydı log'un sonuna ekler. Uygulama tip ve sensör alanlarını doldurur;
  * sira_no'yu KKFS verir ve kaydı CRC ile mühürler (k bu yüzden const değildir).

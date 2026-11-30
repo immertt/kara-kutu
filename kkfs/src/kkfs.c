@@ -74,15 +74,156 @@ int kkfs_format(const kk_flash_t *flash, uint32_t format_kimligi)
     return flash->prog(flash, 0, &sb, sizeof(sb));
 }
 
+
 /* ================================================================== */
 /*  kkfs_mount: "en son nerede kalmıştım?"                             */
 /* ================================================================== */
-int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
+
+/* Bir segment başlığını okur ve mount istatistiği için sayar. *gecerli: bu formatlamaya ait mi */
+static int baslik_oku(kkfs_t *fs, uint32_t sektor, kkfs_segment_baslik_t *b, int *gecerli)
+{
+    int rc = fs->flash->read(fs->flash, sektor_adresi(fs->flash, sektor), b, sizeof(*b));
+    fs->mount_baslik_okuma++;
+    if (rc != KK_OK) {
+        return rc;
+    }
+    *gecerli = baslik_gecerli(b, fs->format_kimligi);
+    return KK_OK;
+}
+
+/* Yöntem 1 - TAM TARAMA: bütün segment başlıklarını oku; en büyük sıra = en yeni, en küçük = en eski.
+ * Her durumda çalışır ama M başlık okur (SD kartta 2047 x ~1,5 ms = ~3 s). */
+static int tara_dogrusal(kkfs_t *fs, kkfs_segment_baslik_t *en_yeni, uint32_t *en_yeni_sektor,
+                         uint32_t *en_eski_sira)
+{
+    kkfs_segment_baslik_t b;
+    int gecerli, rc;
+
+    *en_yeni_sektor    = 0;            /* 0 = henüz bulunamadı (sektör 0 süper blok, segment olamaz) */
+    fs->en_eski_sektor = 0;
+    *en_eski_sira      = 0;
+
+    for (uint32_t s = 1; s < fs->flash->sector_count; s++) {
+        rc = baslik_oku(fs, s, &b, &gecerli);
+        if (rc != KK_OK) {
+            return rc;
+        }
+        if (!gecerli) {
+            continue;                     /* boş, yarım yazılmış ya da eski formatlamadan kalma */
+        }
+        if (*en_yeni_sektor == 0 || b.segment_sira > en_yeni->segment_sira) {
+            *en_yeni        = b;
+            *en_yeni_sektor = s;
+        }
+        if (fs->en_eski_sektor == 0 || b.segment_sira < *en_eski_sira) {
+            *en_eski_sira      = b.segment_sira;
+            fs->en_eski_sektor = s;
+        }
+    }
+    return KK_OK;
+}
+
+#define IKILI_OLMADI  1                   /* tara_ikili: yapı beklenen gibi değil -> tam taramaya dön */
+
+/* Yöntem 2 - İKİLİ ARAMA.
+ * Dayandığı kural (yeni_segment_ac'tan): sıra numarası q olan segment HER ZAMAN sektör ((q-1) mod M) + 1'de
+ * durur (M = segment sektörü sayısı). Bu yüzden sektör 1 ile "aynı turda" olan sektörler kesintisiz bir
+ * ön blok oluşturur: sira(s) = sira(1) + (s-1). Bu bloğun son sektörü en yeni segmenttir.
+ * Beklenmeyen bir durum görülürse (sektör 1 geçersiz, sonuç tutarsız) IKILI_OLMADI döner. */
+static int tara_ikili(kkfs_t *fs, kkfs_segment_baslik_t *en_yeni, uint32_t *en_yeni_sektor,
+                      uint32_t *en_eski_sira)
+{
+    const uint32_t M = fs->flash->sector_count - 1;
+    kkfs_segment_baslik_t b1, b;
+    uint32_t alt, ust, son_sira, c1, c2;
+    int gecerli, rc;
+
+    /* 1) Sektör 1 geçerli olmalı ve sırası 1, M+1, 2M+1, ... olmalı */
+    rc = baslik_oku(fs, 1, &b1, &gecerli);
+    if (rc != KK_OK) {
+        return rc;
+    }
+    if (!gecerli || b1.segment_sira == 0 || (b1.segment_sira - 1u) % M != 0) {
+        return IKILI_OLMADI;
+    }
+
+    /* 2) İkili arama. P(s) = "s geçerli ve sira(s) == sira(1) + (s-1)".
+     *    P(alt) her zaman doğru; aranan, P'nin doğru olduğu SON sektör. */
+    *en_yeni = b1;
+    alt = 1;
+    ust = M;
+    while (alt < ust) {
+        uint32_t orta = alt + (ust - alt + 1u) / 2u;
+        rc = baslik_oku(fs, orta, &b, &gecerli);
+        if (rc != KK_OK) {
+            return rc;
+        }
+        if (gecerli && b.segment_sira == b1.segment_sira + (orta - 1u)) {
+            alt = orta;                   /* sektör 1 ile aynı turda: en yeni en az burada */
+            *en_yeni = b;
+        } else {
+            ust = orta - 1u;              /* eski turda, boş ya da bozuk: en yeni daha solda */
+        }
+    }
+    *en_yeni_sektor = alt;
+    son_sira = en_yeni->segment_sira;
+
+    /* 3) En eski segment + tutarlılık denetimi: en yeniden sonraki iki sektöre bak */
+    c1 = (alt % M) + 1u;
+    c2 = (c1 % M) + 1u;
+
+    if (son_sira < M) {
+        /* Henüz başa sarılmadı: en eski sektör 1'dir (sırası 1). En yeniden sonraki sektörler BOŞ olmalı;
+         * biri geçerliyse arama aradaki bozuk bir başlık yüzünden erken durmuştur -> tam tarama. */
+        if (b1.segment_sira != 1u) {
+            return IKILI_OLMADI;
+        }
+        for (uint32_t s = alt + 1u; s <= alt + 2u && s <= M; s++) {
+            rc = baslik_oku(fs, s, &b, &gecerli);
+            if (rc != KK_OK) {
+                return rc;
+            }
+            if (gecerli) {
+                return IKILI_OLMADI;
+            }
+        }
+        fs->en_eski_sektor = 1;
+        *en_eski_sira      = 1;
+        return KK_OK;
+    }
+
+    /* Başa sarılmış: en yeniden sonraki sektör (c1) en eski segmenti tutar, sırası son_sira - M + 1.
+     * c1 yeni segment açılırken kesintiye uğradıysa geçersizdir; o zaman en eski c2'dir (son_sira - M + 2). */
+    rc = baslik_oku(fs, c1, &b, &gecerli);
+    if (rc != KK_OK) {
+        return rc;
+    }
+    if (gecerli && b.segment_sira == son_sira - M + 1u) {
+        fs->en_eski_sektor = c1;
+        *en_eski_sira      = b.segment_sira;
+        return KK_OK;
+    }
+    if (gecerli) {
+        return IKILI_OLMADI;              /* c1 geçerli ama sırası beklenmeyen: tutarsız */
+    }
+    rc = baslik_oku(fs, c2, &b, &gecerli);
+    if (rc != KK_OK) {
+        return rc;
+    }
+    if (gecerli && b.segment_sira == son_sira - M + 2u) {
+        fs->en_eski_sektor = c2;
+        *en_eski_sira      = b.segment_sira;
+        return KK_OK;
+    }
+    return IKILI_OLMADI;                  /* iki ardışık geçersiz sektör ya da beklenmeyen sıra */
+}
+
+/* kkfs_mount ve kkfs_mount_dogrusal'ın ortak gövdesi */
+static int mount_ortak(kkfs_t *fs, const kk_flash_t *flash, int ikili_dene)
 {
     kkfs_superblok_t sb;
-    kkfs_segment_baslik_t b;
     kkfs_segment_baslik_t en_yeni;
-    uint32_t en_yeni_sektor = 0;          /* 0 = henüz bulunamadı (sektör 0 süper blok, segment olamaz) */
+    uint32_t en_yeni_sektor = 0;
     uint32_t en_eski_sira = 0;
     int rc;
 
@@ -100,23 +241,19 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
     }
     fs->format_kimligi = sb.format_kimligi;
 
-    /* 2) Tüm segment başlıklarını tara: en yeni (en büyük sıra) ve en eski (en küçük sıra) segmenti bul */
-    for (uint32_t s = 1; s < flash->sector_count; s++) {
-        rc = flash->read(flash, sektor_adresi(flash, s), &b, sizeof(b));
-        if (rc != KK_OK) {
-            return rc;
+    /* 2) En yeni ve en eski segmenti bul: önce ikili arama, olmazsa tam tarama */
+    rc = IKILI_OLMADI;
+    if (ikili_dene) {
+        rc = tara_ikili(fs, &en_yeni, &en_yeni_sektor, &en_eski_sira);
+        if (rc == KK_OK) {
+            fs->mount_ikili = 1;
         }
-        if (!baslik_gecerli(&b, fs->format_kimligi)) {
-            continue;                     /* boş, yarım yazılmış ya da eski formatlamadan kalma */
-        }
-        if (en_yeni_sektor == 0 || b.segment_sira > en_yeni.segment_sira) {
-            en_yeni = b;
-            en_yeni_sektor = s;
-        }
-        if (fs->en_eski_sektor == 0 || b.segment_sira < en_eski_sira) {
-            en_eski_sira = b.segment_sira;
-            fs->en_eski_sektor = s;
-        }
+    }
+    if (rc == IKILI_OLMADI) {
+        rc = tara_dogrusal(fs, &en_yeni, &en_yeni_sektor, &en_eski_sira);
+    }
+    if (rc != KK_OK) {
+        return rc;
     }
 
     /* 3) Hiç segment yok: flash yeni formatlanmış. İlk kayıt eklenirken segment açılacak. */
@@ -159,6 +296,18 @@ int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
     fs->takili = 1;
     return KK_OK;
 }
+
+int kkfs_mount(kkfs_t *fs, const kk_flash_t *flash)
+{
+    return mount_ortak(fs, flash, 1);
+}
+
+int kkfs_mount_dogrusal(kkfs_t *fs, const kk_flash_t *flash)
+{
+    return mount_ortak(fs, flash, 0);
+}
+
+
 
 /* ================================================================== */
 /*  Segment açma (kkfs_ekle'nin yardımcısı)                            */

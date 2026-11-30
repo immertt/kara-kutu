@@ -23,6 +23,7 @@
 | D10 | 2026-11-30 | **KKFS ilk kez gerçek SD kartta** (format, mount, ekleme, geri okuma) | 3 açılışta 30 / 30 kayıt doğru, **boşluk 0**; kayıtlar **USB çıkarılıp takılınca korundu**; CMD0 kurtarma düzeltmesi çalıştı |
 | D11 | 2026-11-30 | SD blok okumanın hızlandırılması (tek HAL çağrısı) | Mount 6,7 s → **3,0 s**, blok okuma ≈ 3,3 → **1,5 ms**; 40 / 40 kayıt doğru |
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
+| T12 | 2026-11-30 | **Hızlı mount (ikili arama)** + tüm testlerin ve 10.000 kesinti testlerinin tekrarı (K6 eklendi) | 2047 segmentte en çok **14 başlık** (önce 2047); K6 = 0 (4 kesinti testinde de); **254 / 254** |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -531,6 +532,63 @@ kayıp ölçüm yolunda" sonucunu nitel olarak desteklerler.
 **Geçerlilik sınırı:** Breadboard düzeneğinde kablolar elle oynatıldığında bağlantı kısa süre gerçekten kopabildiği için
 yazılımın ayırt edemeyeceği olaylar oluşabilmektedir. Final düzenekte (dış 5V + 1N5819 ile hat ≈4,7 V, sağlam bağlantılar)
 eşikler 4,4 / 4,5 V'a yükseltilecek ve test tekrarlanacaktır.
+
+---
+
+## T12 — Hızlı mount: ikili arama (O(N) → O(log N))
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Kod** | dal `h7-hizli-mount` — `kkfs.c`: `tara_ikili`, `tara_dogrusal`, `mount_ortak`; yeni `kkfs_mount_dogrusal` (referans) |
+| **Ortam** | GCC 16.2 (WinLibs), `kkfs/test.bat` |
+| **Ham kayıt** | `docs/test_kayitlari/T12_hizli_mount_2026-11-30.txt` |
+
+### Neden
+D11'de gerçek kartta mount 3,0 s ölçüldü: KKFS açılışta 2.047 segment başlığının hepsini okuyordu ve kartın her blok
+okuması ≈ 1,5 ms sürüyordu (≈ 1,1 ms'si kartın iç gecikmesi, yazılımla kısaltılamaz). Tek çözüm daha az okumaktı.
+
+### Yöntem
+Sıra numarası *q* olan segment her zaman sektör ((*q*−1) mod *M*) + 1'de durur (*M* = segment sektörü sayısı; yarım
+kalan segment açılışı aynı sektöre aynı sırayla tekrarlandığı için kesintiler bu kuralı bozmaz). Bu yüzden sektör 1 ile
+aynı turdaki sektörler kesintisiz bir ön blok oluşturur ve bloğun sonu (en yeni segment) **ikili aramayla** bulunur.
+En eski segment, en yeninin sağındaki bir ya da iki sektördür. Beklenmeyen bir durumda (sektör 1 geçersiz, sağda
+"yeni turdan" bir başlık vb.) **eski tam taramaya dönülür**: hız kaybolur, doğruluk kaybolmaz.
+
+### Sonuçlar
+| Test | Sonuç |
+|---|---|
+| 2.047 segment, 11 doluluk seviyesi (1, 2, 3, 1000, 2046, 2047, 2048, 2049, 3000, 4094, 4095 segment) | Hepsinde ikili arama yetti; en çok **14 başlık** okundu (tam tarama: 2.047); sonuç tam taramayla **aynı** |
+| 39 sektörlük log, her segment başlığı **tek tek** bozuldu — başa sarmamış log | **39 / 39** sonuç aynı (2 durumda tam taramaya dönüldü) |
+| Aynısı — başa sarmış log (103 segment) | **39 / 39** sonuç aynı (2 durumda tam taramaya dönüldü) |
+| **K6** (yeni kural): her açılışta hızlı mount ile tam taramalı mount birebir aynı durumu bulmalı | 4 testte de **K6 = 0** (aşağıda) |
+
+| 10.000 kesinti testi (tekrar, T2d) | K1–K5 | K6 | İkili arama yetti | Başlık okuma (ort. / en çok) |
+|---|---|---|---|---|
+| Flash (T2 ile aynı tohum) | 0 | **0** | 9.865 / 10.000 | 4,5 / 6 |
+| SD atomik | 0 | **0** | 9.889 / 10.000 | 4,5 / 6 |
+| SD önek | 0 | **0** | 9.880 / 10.000 | 4,5 / 6 |
+| SD çöp (ölçüm) | K2 = 8.762, diğerleri 0 | **0** | 9.650 / 10.000 | 4,6 / 6 |
+
+Onaylanan kayıt sayıları (1.452.064; 1.850.066; 1.850.407; 1.836.781) ve çöp modelindeki K2 = 8.762 değişiklikten
+**önceki çalıştırmayla birebir aynıdır**. KKFS'nin yazma davranışı değişmemiş, yalnızca açılışta kaldığı yeri bulma
+yolu değişmiştir. (Bu testlerde log 5 segmentlik olduğundan sık sık başa sarar; tam taramaya dönüş oranı, sektör 1'in
+yeniden açıldığı anlarda kesilme olasılığı yüksek olduğu için ≈ %1–3'tür. 2.047 segmentte bu oran çok daha düşüktür.)
+
+### Testin testi (mutasyon)
+| Bilerek eklenen hata | Sonuç |
+|---|---|
+| İkili aramada "aynı tur" kontrolü kaldırıldı | Yakalandı (ikili arama yetmedi / okuma sınırı aşıldı); güvenlik ağı tam taramaya döndüğü için **sonuç yine doğru** kaldı |
+| Tutarlılık denetimi (güvenlik ağı) kapatıldı | **Yakalandı**: bozuk başlık testinde 38 / 39 (iki senaryoda da) |
+
+Mutasyon çalışması sırasında testin kendisinde iki zayıflık bulunup giderildi: başa sarmış senaryoda en yeni segment
+sektör 3'e düştüğü için ikili arama bozuk sektörlerin üzerinden hiç geçmiyordu (en yeni sektör 25'e taşındı), ve
+sonuç mesajındaki "39/39" sabit yazılmıştı (gerçek sayı yazdırılıyor).
+
+**Sınırı:** Ardışık **iki** başlığın birden bozulduğu ve bunlardan birinin ikili aramanın baktığı noktaya denk geldiği
+durumda tutarlılık denetimi bunu fark etmeyebilir. SD kartta eski segmentlere hiç yazılmadığı (yalnızca aktif segmente ve
+açılan segmente yazıldığı) ve kartın kendi hata düzeltmesi olduğu için bu durum beklenmez; tam güvence gereken bir
+uygulamada `kkfs_mount_dogrusal` kullanılabilir.
 
 ---
 

@@ -521,6 +521,25 @@ static int t_ekle_zaman(kkfs_t *fs, uint32_t zaman_s)
     return kkfs_ekle(fs, &k);
 }
 
+/* İki mount aynı durumu buldu mu? (istatistik alanları hariç) */
+static int t_mount_ayni(const kkfs_t *a, const kkfs_t *b)
+{
+    return a->takili == b->takili && a->format_kimligi == b->format_kimligi &&
+           a->aktif_sektor == b->aktif_sektor && a->yazma_ofseti == b->yazma_ofseti &&
+           a->segment_sira == b->segment_sira && a->sonraki_sira_no == b->sonraki_sira_no &&
+           a->en_eski_sektor == b->en_eski_sektor && a->segment_adedi == b->segment_adedi &&
+           a->atlanan_yuva == b->atlanan_yuva;
+}
+
+/* Hızlı mount'u fs'e yapar, ayrıca tam taramalı mount yapıp karşılaştırır. 1: ikisi aynı */
+static int t_iki_mount(kkfs_t *fs, const kk_flash_t *f)
+{
+    kkfs_t ref;
+    int rc1 = kkfs_mount(fs, f);
+    int rc2 = kkfs_mount_dogrusal(&ref, f);
+    return rc1 == rc2 && (rc1 != KK_OK || t_mount_ayni(fs, &ref));
+}
+
 /* Okuyucuyla aralıktaki kayıtları sayar; ilk/son sıra no ve sıranın kesintisiz olup olmadığını döndürür */
 static uint32_t t_oku_say(const kkfs_t *fs, uint32_t bas, uint32_t bit,
                           uint32_t *ilk, uint32_t *son, int *kesintisiz, kkfs_okuyucu_t *o_cikti)
@@ -634,6 +653,72 @@ static void test_okuma(void)
     flash_sim_yok_et(&sim);
 
     KONTROL(kkfs_okuyucu_ac(NULL, &o, 0, 1) == KK_ERR_ARG);
+}
+
+/* ------------------------------------------------------------------ */
+/* HIZLI MOUNT (ikili arama) - T12 */
+static void test_mount_ikili(void)
+{
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs;
+
+    printf("[Hizli mount (ikili arama)]\n");
+
+    /* 1) 2048 sektör (SD karttaki KKFS alanıyla aynı boyut). Farklı doluluklarda (başa sarma öncesi,
+     *    tam sınırda, sonrası) hızlı mount tam taramayla AYNI sonucu bulmalı ve az başlık okumalı. */
+    {
+        static const uint32_t hedef_segment[] = { 1, 2, 3, 1000, 2046, 2047, 2048, 2049, 3000, 4094, 4095 };
+        uint32_t yazilan = 0, en_cok_okuma = 0;
+        int hepsi_ok = 1, ayni = 1, hepsi_ikili = 1;
+
+        flash_sim_olustur(&sim, 2048, 41);
+        kkfs_format(f, T_FMT);
+        KONTROL(t_iki_mount(&fs, f));
+        KONTROL(fs.mount_ikili == 0);                 /* hiç segment yok: tam taramaya dönülür */
+        for (unsigned i = 0; i < sizeof(hedef_segment) / sizeof(hedef_segment[0]); i++) {
+            uint32_t hedef_kayit = (hedef_segment[i] - 1u) * 127u + 5u;   /* o segmentin 5. kaydına kadar */
+            while (yazilan < hedef_kayit) {
+                if (t_ekle_zaman(&fs, 1000 + yazilan) != KK_OK) hepsi_ok = 0;
+                yazilan++;
+            }
+            if (!t_iki_mount(&fs, f)) ayni = 0;
+            if (fs.segment_sira != hedef_segment[i]) ayni = 0;
+            if (!fs.mount_ikili) hepsi_ikili = 0;
+            if (fs.mount_baslik_okuma > en_cok_okuma) en_cok_okuma = fs.mount_baslik_okuma;
+        }
+        KONTROL(hepsi_ok);
+        KONTROL(ayni);
+        KONTROL(hepsi_ikili);
+        printf("  2047 segment, 11 doluluk seviyesi: en cok %lu baslik okundu (tam tarama: 2047)\n",
+               (unsigned long)en_cok_okuma);
+        KONTROL(en_cok_okuma <= 16);
+        flash_sim_yok_et(&sim);
+    }
+
+    /* 2) Bozuk başlık: 39 segment sektörünün her biri TEK TEK bozulur (başlığın sıra alanına 0 yazılır,
+     *    CRC tutmaz). Hızlı mount ya bunu fark edip tam taramaya dönmeli ya da yine aynı sonucu bulmalı.
+     *    İki durumda da en yeni segment sektör 25'te: ikili arama bozuk sektörlerin üzerinden geçsin.
+     *    Başa sarmamış: 25 segment. Başa sarmış: 2 tam tur + 25 = 103 segment. */
+    for (int sarmis = 0; sarmis <= 1; sarmis++) {
+        uint32_t kayit = (sarmis ? 102u : 24u) * 127u + 10u;
+        unsigned ayni_adet = 0, donus = 0;
+        for (uint32_t bozuk = 1; bozuk < 40; bozuk++) {
+            uint32_t sifir = 0;
+            flash_sim_olustur(&sim, 40, 50 + bozuk);
+            kkfs_format(f, T_FMT);
+            kkfs_mount(&fs, f);
+            for (uint32_t i = 0; i < kayit; i++) t_ekle_zaman(&fs, 1000 + i);
+            f->prog(f, bozuk * f->sector_size + offsetof(kkfs_segment_baslik_t, segment_sira), &sifir, 4);
+            if (t_iki_mount(&fs, f) && fs.segment_sira >= 24u) ayni_adet++;
+            if (!fs.mount_ikili) donus++;
+            flash_sim_yok_et(&sim);
+        }
+        KONTROL(ayni_adet == 39);
+        KONTROL(donus >= 1);                          /* en azından sektör 1 bozukken dönülmüş olmalı */
+        printf("  %s: 39 sektor tek tek bozuldu, sonuc %u/39 tam taramayla ayni (%u kez tam taramaya donuldu)\n",
+               sarmis ? "basa sarmis log" : "basa sarmamis log", ayni_adet, donus);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -912,7 +997,7 @@ typedef struct {
 } t_ortam_t;
 
 typedef struct {
-    unsigned k1, k2, k3, k4, k5;
+    unsigned k1, k2, k3, k4, k5, k6;
 } t_ihlal_t;
 
 static t_ihlal_t t_kesinti_dongusu(const t_ortam_t *o, uint32_t tur_sayisi, uint32_t tohum)
@@ -923,7 +1008,9 @@ static t_ihlal_t t_kesinti_dongusu(const t_ortam_t *o, uint32_t tur_sayisi, uint
     uint32_t rng = tohum;
     uint32_t onaylanan = 0;            /* KK_OK dönen en son kaydın sıra numarası */
     uint32_t toplam_yazilan = 0, atlanan_toplam = 0;
-    unsigned ihlal_k1 = 0, ihlal_k2 = 0, ihlal_k3 = 0, ihlal_k4 = 0, ihlal_k5 = 0;
+    unsigned ihlal_k1 = 0, ihlal_k2 = 0, ihlal_k3 = 0, ihlal_k4 = 0, ihlal_k5 = 0, ihlal_k6 = 0;
+    uint32_t ikili_mount = 0, en_cok_baslik = 0;
+    uint64_t toplam_baslik = 0;
     t_ihlal_t sonuc;
 
     kkfs_format(f, T_FMT);
@@ -932,6 +1019,15 @@ static t_ihlal_t t_kesinti_dongusu(const t_ortam_t *o, uint32_t tur_sayisi, uint
         /* Açılış */
         if (kkfs_mount(&fs, f) != KK_OK) { ihlal_k1++; break; }
         atlanan_toplam += fs.atlanan_yuva;
+
+        /* K6: hızlı mount (ikili arama), tam taramalı mount ile birebir aynı durumu bulmalı */
+        {
+            kkfs_t ref;
+            if (kkfs_mount_dogrusal(&ref, f) != KK_OK || !t_mount_ayni(&fs, &ref)) ihlal_k6++;
+            if (fs.mount_ikili) ikili_mount++;
+            toplam_baslik += fs.mount_baslik_okuma;
+            if (fs.mount_baslik_okuma > en_cok_baslik) en_cok_baslik = fs.mount_baslik_okuma;
+        }
 
         /* Denetim: K2, K3, K4 */
         t_denetle(f, T_FMT, &d);
@@ -989,8 +1085,13 @@ static t_ihlal_t t_kesinti_dongusu(const t_ortam_t *o, uint32_t tur_sayisi, uint
     printf("  %lu kesinti, %lu kayit onaylandi, %lu segment acildi, %lu yarim kayit atlandi\n",
            (unsigned long)tur_sayisi, (unsigned long)toplam_yazilan,
            (unsigned long)fs.segment_sira, (unsigned long)atlanan_toplam);
-    printf("  ihlaller: K1=%u K2=%u K3=%u K4=%u K5=%u\n", ihlal_k1, ihlal_k2, ihlal_k3, ihlal_k4, ihlal_k5);
+    printf("  ihlaller: K1=%u K2=%u K3=%u K4=%u K5=%u K6=%u\n",
+           ihlal_k1, ihlal_k2, ihlal_k3, ihlal_k4, ihlal_k5, ihlal_k6);
+    printf("  hizli mount: %lu / %lu acilista ikili arama yetti, ortalama %.1f, en cok %lu baslik okundu\n",
+           (unsigned long)ikili_mount, (unsigned long)tur_sayisi,
+           (double)toplam_baslik / tur_sayisi, (unsigned long)en_cok_baslik);
     sonuc.k1 = ihlal_k1; sonuc.k2 = ihlal_k2; sonuc.k3 = ihlal_k3; sonuc.k4 = ihlal_k4; sonuc.k5 = ihlal_k5;
+    sonuc.k6 = ihlal_k6;
     return sonuc;
 }
 
@@ -1006,6 +1107,7 @@ static void t_ihlalsiz_olmali(t_ihlal_t i)
     KONTROL(i.k3 == 0);
     KONTROL(i.k4 == 0);
     KONTROL(i.k5 == 0);
+    KONTROL(i.k6 == 0);
 }
 
 /* T2: KKFS doğrudan (simüle) flash üzerinde */
@@ -1059,6 +1161,8 @@ static void test_sd_kesinti(uint32_t tur_sayisi, uint32_t tohum)
      * Bu bir gereksinim testi değil, ÖLÇÜMDÜR: sistemin bu varsayıma ne kadar bağımlı olduğunu gösterir. */
     cop = t_sd_kesinti(SD_YIRTIK_COP, "cop - olcum", tur_sayisi, tohum, &yirtik);
     printf("  (cop modeli bir gereksinim degil, olcumdur: K2=%u kesintide onaylanmis veri kaybi)\n", cop.k2);
+    KONTROL(cop.k3 == 0);                             /* çöp modelinde bile bozuk kayıt kabul edilmez */
+    KONTROL(cop.k6 == 0);                             /* hızlı mount en kötü durumda bile tam taramayla aynı */
 }
 
 /* ------------------------------------------------------------------ */
@@ -1074,6 +1178,7 @@ int main(void)
     test_mount();
     test_ekle();
     test_okuma();
+    test_mount_ikili();
     test_ringbuf();
     test_tampon_boyutu();
     test_rastgele_kesinti(10000u, 2026u);
