@@ -548,6 +548,9 @@ static int sd_baslat(void)
   return 0;
 }
 
+
+/* Okurken karta gönderilecek 512 adet 0xFF (flash'ta durur, RAM harcamaz) */
+static const uint8_t sd_ff[512] = { [0 ... 511] = 0xFF };
 /* 512 byte'lık bir bloğu okur. 0: başarılı */
 static int sd_blok_oku(uint32_t blok, uint8_t *buf)
 {
@@ -559,7 +562,7 @@ static int sd_blok_oku(uint32_t blok, uint8_t *buf)
   r1 = sd_komut(17, adres, 0x01);
   if (r1 == 0x00 && sd_veri_bekle(200))
   {
-    for (int i = 0; i < 512; i++) buf[i] = sd_xfer(0xFF);
+	HAL_SPI_TransmitReceive(&hspi2, (uint8_t *)sd_ff, buf, 512, 50);  /* 512 byte tek seferde */
     sd_xfer(0xFF); sd_xfer(0xFF);                    /* 2 byte CRC (kullanmıyoruz) */
     sonuc = 0;
   }

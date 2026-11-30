@@ -21,6 +21,7 @@
 | D8 | 2026-11-30 | microSD kartın SPI ile başlatılması ve ilk okuma (gerçek donanım) | 8 GB SDHC tanındı, ACMD41 3 ms, blok 0'da **55 AA** imzası doğru okundu |
 | D9 | 2026-11-30 | microSD blok yazma (CMD24) + geri okuma doğrulaması | **20 / 20** doğru; yazma süresi en az 857, ort. 861, en çok **875 µs** (aynı blok) |
 | D10 | 2026-11-30 | **KKFS ilk kez gerçek SD kartta** (format, mount, ekleme, geri okuma) | 3 açılışta 30 / 30 kayıt doğru, **boşluk 0**; kayıtlar **USB çıkarılıp takılınca korundu**; CMD0 kurtarma düzeltmesi çalıştı |
+| D11 | 2026-11-30 | SD blok okumanın hızlandırılması (tek HAL çağrısı) | Mount 6,7 s → **3,0 s**, blok okuma ≈ 3,3 → **1,5 ms**; 40 / 40 kayıt doğru |
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
@@ -423,6 +424,30 @@ Düzeltme: CMD0 10 kez denenir, her başarısız denemeden sonra kart 520 byte'l
 **Bulunan performans sorunu:** Mount 6,7 s, tek kayıt ekleme ≈ 4,3 ms sürüyor. Sebep: `sd_blok_oku` 512 byte'ı
 byte byte (512 ayrı HAL çağrısı) okuyor, bir blok okuma ≈ 3,3 ms. Mount 2.047 başlık okuduğu için yavaş.
 Düzeltme: blok tek HAL çağrısıyla okunacak (bkz. D11).
+
+---
+
+## D11 — SD blok okumanın hızlandırılması
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Değişiklik** | `sd_blok_oku`: 512 ayrı 1 byte'lık HAL çağrısı yerine tek `HAL_SPI_TransmitReceive` (512 × 0xFF gönder, 512 byte al) |
+| **Ham kayıt** | `docs/test_kayitlari/D11_sd_okuma_hizi_2026-11-30.txt` |
+
+| Ölçüm | Önce (D10) | Sonra |
+|---|---|---|
+| Mount (2.047 başlık okuma) | 6.733 ms | **3.032 ms** |
+| Bir blok okuma (mount süresi / 2.047) | ≈ 3,3 ms | **≈ 1,48 ms** |
+| En uzun tek kayıt ekleme (10 ekleme içinde) | 4,26 ms | 6,47 ms |
+| Tüm kayıtları geri okuma | 30 kayıt, DOĞRU | **40 kayıt (1..40), boşluk 0, DOĞRU** |
+
+**Yorum:** Bir blok okumanın ≈ 1,8 ms'si HAL çağrılarının ek yüküymüş ve giderildi. Kalan ≈ 1,48 ms'nin yalnızca
+≈ 0,39 ms'si veri aktarımıdır (512 B / 10,5 MHz); geri kalanı kartın CMD17'den sonra veriyi hazırlama süresidir
+(kartın iç gecikmesi, yazılımla kısaltılamaz). Yani mount süresini bundan sonra kısaltmanın yolu **daha az blok okumaktır**
+(algoritma ya da alan boyutu), SPI'ı hızlandırmak değil.
+En uzun eklemenin 4,3 → 6,5 ms çıkması okuma değişikliğiyle ilgili değildir (okuma kısaldı); 10 örneğin en büyüğüdür ve
+kartın iç yazma gecikmesindeki değişkenliği gösterir. Yazma süresi dağılımı ayrıca ölçülecektir.
 
 ---
 
