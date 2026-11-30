@@ -27,6 +27,7 @@
 | D12 | 2026-11-30 | Hızlı mount gerçek SD kartta (aynı açılışta eski yöntemle karşılaştırmalı) | Mount **3.050 → 81 ms** (≈ 38 kat), 2.047 → **13 başlık**; sonuç tam taramayla **aynı**; 50 / 50 kayıt doğru |
 | T13 | 2026-12-01 | SD adaptörüne **tek bloklu önbellek** + önbellek tutarlılık testleri, tüm testlerin tekrarı | Karttan okuma 2.281 → **189** blok (1000 kayıt); kesinti testlerinin sonuçları **birebir aynı**; **275 / 275** |
 | D13 | 2026-12-01 | Önbellekli adaptörle gerçek SD kartta mount / ekleme / okuma | Mount 81 → **27 ms** (tam tarama 2.994 ms, sonuç **aynı**); tüm kayıtları okuma 77 → **10 ms**; 70 / 70 kayıt doğru |
+| D14 | 2026-12-01 | **A1: 10 Hz sürekli kayıt** (kesme → ring buffer → KKFS), 95 s ölçüm | 950 kayıt, **kayıp 0**, tampon en çok **1 / 64**, tik en uzun **1.001 µs** (G6); ekleme ort. 1,16 ms, en çok 12,9 ms |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -679,6 +680,48 @@ segmentin 4 bloğu). "En uzun ekleme" düşmedi, çünkü bu sayı 10 eklemenin 
 bloğa (aktif segmentin 5. bloğu) düşer; o blok önbellekte olmadığından önce karttan okunur (≈ 1,5 ms), sonra yazılır
 (≈ 0,9 ms) → ≈ 2,4 ms. Aynı bloğa düşen diğer eklemelerde okuma önbellekten gelir. Ortalama ekleme süresi bu çalıştırmada
 ölçülmedi; ana uygulamada ekleme süresi dağılımı ölçülecektir.
+
+---
+
+## D14 — A1: 10 Hz sürekli kayıt (ana uygulamanın ilk hali)
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-01 |
+| **Kod** | dal `h8-ana-uygulama` — `uygulama/uygulama.c` (yeni), `sensorler.c`, `guc.c`, `arayuz.c`, `sd_kart.c` (main.c'den taşındı); `main.c` yalnızca CubeMX başlatması + `uygulama_baslat()` / `uygulama_dongu()` |
+| **Mimari** | TIM6 kesmesi (1 ms) her 100 ms'de sensörlerden kayıt oluşturup ring buffer'a koyar (SD'ye dokunmaz); ana döngü tampondaki kayıtları `kkfs_ekle` ile SD'ye yazar, saniyede bir LCD + konsol |
+| **Ham kayıt** | `docs/test_kayitlari/D14_a1_surekli_kayit_2026-12-01.txt` |
+
+### Açılış (önceki çalıştırma debugger kapatılarak aniden durdurulmuştu)
+Önceki çalıştırma ~7 dakika sürmüş, LCD'de en son "Kayit: 4190" görülmüş ve debugger kapatılarak durdurulmuştu.
+Yeni açılışta: mount **22 ms** (ikili arama, 34 segment), **sonraki sıra no 4199** (ekranda görülen 4190'dan sonra kapanışa
+kadar yazılanlarla tutarlı), atlanan yuva 0 → KKFS ani durdurmadan sonra kaldığı yeri doğru buldu.
+
+### 95 saniyelik ölçüm
+| Ölçüm | Sonuç | Yorum |
+|---|---|---|
+| Yazılan kayıt | 950 (sıra 4199 → 5148), hata 0 | 10 Hz, saniyede tam 10 kayıt (G1) |
+| Ring buffer en yüksek doluluk | **1 / 64** | Ana döngü her kaydı bir sonraki gelmeden yazıyor |
+| Kayıp kayıt | **0** | |
+| İki 1 ms tiki arasındaki en uzun süre | **1.001 µs** | **Hiç tik kaçmadı/gecikmedi:** SD yazarken de örnekleme sürdü (G6) |
+| Ekleme süresi en az / ortalama / en çok | 797 / 1.160 / **12.909 µs** | En kötü ekleme bile örnekleme periyodunun (100 ms) ~1/8'i |
+
+**Ekleme süresi dağılımı (899 ekleme, 90. saniyede):**
+
+| < 1 ms | 1–2 ms | 2–5 ms | 5–20 ms | ≥ 20 ms |
+|---|---|---|---|---|
+| 567 (%63) | 265 (%29) | 59 (%7) | 8 (%1) | **0** |
+
+- **2–5 ms (59):** kayıt yeni bir 512 B bloğa geçtiğinde blok önce karttan okunur (bir blokta 16 kayıt → 899 / 16 ≈ 56
+  beklenir; ölçülen 59). D13'teki açıklamayı doğrular.
+- **5–20 ms (8):** yeni segment açılışı (8 blok silme + başlık); bir segmentte 127 kayıt → 899 / 127 ≈ 7 beklenir; ölçülen 8.
+- **1–2 ms (265):** kartın kendi yazma süresindeki değişkenlik. Bu sınıf **dönemler halinde** görüldü (20–40. s ve
+  80–90. s arasında arttı, arada hiç artmadı); kartın iç denetleyicisinin davranışı olduğu düşünülmektedir, kesin sebebi
+  ölçülmedi.
+
+**Sonuç:** 10 Hz'de sistemin çok büyük payı var: en kötü ekleme 12,9 ms, tampon hiç 1'in üstüne çıkmadı. Olay modunda
+(100 Hz, kayıt başına 10 ms) segment açılışı sırasında 1–2 kaydın tamponda beklemesi beklenir; 64'lük tampon fazlasıyla
+yeterlidir (T5'te 400 ms'lik en kötü silme varsayımıyla bile en çok 40 / 64 bulunmuştu).
 
 ---
 

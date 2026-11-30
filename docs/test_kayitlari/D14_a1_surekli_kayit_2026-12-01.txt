@@ -1,0 +1,38 @@
+D14 — A1: 10 Hz sürekli kayıt, ham SWV çıktısı (kısaltılmış: açılış, her 10 saniyenin durum satırı, tüm dağılım satırları)
+Tarih: 2026-12-01, dal h8-ana-uygulama
+Not: önceki çalıştırma ~7 dk sürdü (LCD'de son görülen "Kayit: 4190"), debugger kapatılarak durduruldu; çıktısı kopyalanamadı.
+Not: ilk satırın başı kopyalanırken kesilmiş.
+
+...Kara Kutu v0.2 (A1: 10 Hz surekli kayit) ===
+Ivmeolcer WHO_AM_I = 0x3F (beklenen 0x3F)
+RTC gecerli
+SD CMD0  -> R1=0x01, deneme 1 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 1 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+KKFS mount: rc=0, 22 ms, ikili arama, segment 34, sonraki sira no 4199, atlanan yuva 0
+Acilis kaydi yazildi: sira no 4199
+Kayit basladi (100 ms periyot)
+[    1 s] kayit 9 (son sira 4208) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 947/1122/2406 | tik en uzun 1000 us | 5V 4016 mV
+Ekleme suresi dagilimi: <1ms 93 | 1-2ms 0 | 2-5ms 6 | 5-20ms 0 | >=20ms 0 | hata 0
+[   10 s] kayit 99 (son sira 4298) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 927/1031/2406 | tik en uzun 1001 us | 5V 4058 mV
+[   13 s] kayit 129 (son sira 4328) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 912/1117/11514 | tik en uzun 1001 us | 5V 4078 mV
+Ekleme suresi dagilimi: <1ms 185 | 1-2ms 0 | 2-5ms 13 | 5-20ms 1 | >=20ms 0 | hata 0
+[   20 s] kayit 199 (son sira 4398) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 894/1077/11514 | tik en uzun 1001 us | 5V 4092 mV
+[   25 s] kayit 249 (son sira 4448) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1119/12909 | tik en uzun 1001 us | 5V 4066 mV
+Ekleme suresi dagilimi: <1ms 228 | 1-2ms 49 | 2-5ms 20 | 5-20ms 2 | >=20ms 0 | hata 0
+[   30 s] kayit 299 (son sira 4498) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1121/12909 | tik en uzun 1001 us | 5V 4090 mV
+[   38 s] kayit 379 (son sira 4578) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1152/12909 | tik en uzun 1001 us | 5V 3876 mV
+Ekleme suresi dagilimi: <1ms 238 | 1-2ms 132 | 2-5ms 26 | 5-20ms 3 | >=20ms 0 | hata 0
+[   40 s] kayit 399 (son sira 4598) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1148/12909 | tik en uzun 1001 us | 5V 4090 mV
+Ekleme suresi dagilimi: <1ms 330 | 1-2ms 133 | 2-5ms 32 | 5-20ms 4 | >=20ms 0 | hata 0
+[   50 s] kayit 499 (son sira 4698) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1144/12909 | tik en uzun 1001 us | 5V 4124 mV
+Ekleme suresi dagilimi: <1ms 422 | 1-2ms 133 | 2-5ms 39 | 5-20ms 5 | >=20ms 0 | hata 0
+[   60 s] kayit 599 (son sira 4798) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1148/12909 | tik en uzun 1001 us | 5V 4176 mV
+Ekleme suresi dagilimi: <1ms 514 | 1-2ms 133 | 2-5ms 46 | 5-20ms 6 | >=20ms 0 | hata 0
+[   70 s] kayit 699 (son sira 4898) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1149/12909 | tik en uzun 1001 us | 5V 4130 mV
+Ekleme suresi dagilimi: <1ms 565 | 1-2ms 175 | 2-5ms 52 | 5-20ms 7 | >=20ms 0 | hata 0
+[   80 s] kayit 799 (son sira 4998) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 797/1150/12909 | tik en uzun 1001 us | 5V 4180 mV
+Ekleme suresi dagilimi: <1ms 567 | 1-2ms 265 | 2-5ms 59 | 5-20ms 8 | >=20ms 0 | hata 0
+[   90 s] kayit 899 (son sira 5098) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 797/1160/12909 | tik en uzun 1001 us | 5V 4182 mV
+[   95 s] kayit 949 (son sira 5148) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 797/1160/12909 | tik en uzun 1001 us | 5V 4128 mV
