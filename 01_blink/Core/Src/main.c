@@ -901,8 +901,24 @@ int main(void)
       rc = kkfs_format(&kkfs_sd.flash, rtc_unix());
       if (rc == KK_OK) rc = kkfs_mount(&fs, &kkfs_sd.flash);
     }
-    printf("KKFS mount: rc=%d, %lu ms, segment %lu, sonraki sira no %lu, atlanan yuva %lu\n",
-           rc, mount_ms, fs.segment_adedi, fs.sonraki_sira_no, fs.atlanan_yuva);
+    printf("KKFS mount: rc=%d, %lu ms, %s, %lu baslik okundu, segment %lu, sonraki sira no %lu, atlanan yuva %lu\n",
+           rc, mount_ms, fs.mount_ikili ? "ikili arama" : "tam tarama", fs.mount_baslik_okuma,
+           fs.segment_adedi, fs.sonraki_sira_no, fs.atlanan_yuva);
+
+    /* Karşılaştırma: aynı kartı eski yöntemle (tam tarama) bir daha mount et; süre ve sonuç aynı mı */
+    if (rc == KK_OK)
+    {
+      static kkfs_t fs_ref;
+      t0 = HAL_GetTick();
+      int rc2 = kkfs_mount_dogrusal(&fs_ref, &kkfs_sd.flash);
+      uint32_t ref_ms = HAL_GetTick() - t0;
+      int ayni = (rc2 == KK_OK &&
+                  fs_ref.aktif_sektor    == fs.aktif_sektor    && fs_ref.yazma_ofseti   == fs.yazma_ofseti &&
+                  fs_ref.segment_sira    == fs.segment_sira    && fs_ref.sonraki_sira_no == fs.sonraki_sira_no &&
+                  fs_ref.en_eski_sektor  == fs.en_eski_sektor  && fs_ref.segment_adedi  == fs.segment_adedi);
+      printf("Karsilastirma, tam tarama: %lu ms, %lu baslik okundu -> sonuc %s\n",
+             ref_ms, fs_ref.mount_baslik_okuma, ayni ? "AYNI" : "FARKLI!");
+    }
 
     if (rc == KK_OK)
     {

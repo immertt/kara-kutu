@@ -24,6 +24,7 @@
 | D11 | 2026-11-30 | SD blok okumanın hızlandırılması (tek HAL çağrısı) | Mount 6,7 s → **3,0 s**, blok okuma ≈ 3,3 → **1,5 ms**; 40 / 40 kayıt doğru |
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T12 | 2026-11-30 | **Hızlı mount (ikili arama)** + tüm testlerin ve 10.000 kesinti testlerinin tekrarı (K6 eklendi) | 2047 segmentte en çok **14 başlık** (önce 2047); K6 = 0 (4 kesinti testinde de); **254 / 254** |
+| D12 | 2026-11-30 | Hızlı mount gerçek SD kartta (aynı açılışta eski yöntemle karşılaştırmalı) | Mount **3.050 → 81 ms** (≈ 38 kat), 2.047 → **13 başlık**; sonuç tam taramayla **aynı**; 50 / 50 kayıt doğru |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -589,6 +590,31 @@ sonuç mesajındaki "39/39" sabit yazılmıştı (gerçek sayı yazdırılıyor)
 durumda tutarlılık denetimi bunu fark etmeyebilir. SD kartta eski segmentlere hiç yazılmadığı (yalnızca aktif segmente ve
 açılan segmente yazıldığı) ve kartın kendi hata düzeltmesi olduğu için bu durum beklenmez; tam güvence gereken bir
 uygulamada `kkfs_mount_dogrusal` kullanılabilir.
+
+---
+
+## D12 — Hızlı mount gerçek SD kartta
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Kod** | dal `h7-hizli-mount` (T12'deki `kkfs.c`); `main.c` aynı açılışta önce `kkfs_mount`, sonra `kkfs_mount_dogrusal` çağırıp sonuçları karşılaştırır |
+| **Ham kayıt** | `docs/test_kayitlari/D12_hizli_mount_kart_2026-11-30.txt` |
+
+| Ölçüm | Tam tarama (eski) | İkili arama (yeni) |
+|---|---|---|
+| Mount süresi | 3.050 ms | **81 ms** (≈ 38 kat hızlı) |
+| Okunan segment başlığı | 2.047 | **13** |
+| Bulunan durum (aktif sektör, yazma konumu, sıra no, en eski, segment sayısı) | — | **Aynı** |
+
+| Aynı açılışta devam | Sonuç |
+|---|---|
+| Eklenen | 10 kayıt (41..50), en uzun ekleme 2,47 ms |
+| Tüm kayıtları geri okuma | **50 kayıt (1..50), boşluk 0, DOĞRU** (77 ms) |
+
+**Yorum:** 81 ms'nin ≈ 20 ms'si başlık aramasıdır (13 × ≈ 1,5 ms). Kalanı, aktif segmentteki kayıt yuvalarının tek tek
+okunmasıdır (40 kayıt + 1 boş yuva = 41 okuma). Adaptör 32 byte'lık her kayıt için 512 byte'lık bloğun tamamını karttan
+yeniden okuduğundan, segment dolarken bu kısım ≈ 190 ms'ye kadar çıkabilir. Sonraki adım: adaptöre blok önbelleği.
 
 ---
 
