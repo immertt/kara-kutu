@@ -12,6 +12,8 @@
 #include "kkfs.h"
 #include "ringbuf.h"
 #include "flash_sim.h"
+#include "kk_sdflash.h"
+#include "sd_sim.h"
 
 static unsigned gecen = 0, kalan = 0;
 
@@ -768,6 +770,86 @@ static void test_tampon_boyutu(void)
 }
 
 /* ------------------------------------------------------------------ */
+/* SD ADAPTÖRÜ: flash kuralları SD bloklarının üzerinde doğru taklit ediliyor mu? */
+static void test_sdflash(void)
+{
+    static sd_sim_t sd;
+    static kk_sdflash_t a;
+    const kk_flash_t *f = &a.flash;
+    uint8_t b, veri[40], ham[SD_SIM_BLOK];
+    kkfs_t fs;
+    int hepsi_ok;
+    uint32_t yazma_once;
+
+    printf("[SD adaptoru]\n");
+    sd_sim_olustur(&sd, 1000, SD_YIRTIK_ATOMIK, 51);
+
+    /* Parametre kontrolleri */
+    KONTROL(kk_sdflash_baslat(NULL, &sd.blok, 0, 16) == KK_ERR_ARG);
+    KONTROL(kk_sdflash_baslat(&a, &sd.blok, 0, 2) == KK_ERR_ARG);          /* < 3 sektör */
+    KONTROL(kk_sdflash_baslat(&a, &sd.blok, 900, 16) == KK_ERR_ARG);       /* karta sığmıyor (900+128 > 1000) */
+    KONTROL(kk_sdflash_baslat(&a, &sd.blok, 100, 16) == KK_OK);
+    KONTROL(f->page_size == 512 && f->sector_size == 4096 && f->sector_count == 16);
+
+    /* Kural 2: silme -> 0xFF (kart başlangıçta çöp doluydu) */
+    KONTROL(f->erase(f, 0) == KK_OK);
+    KONTROL(f->read(f, 0, &b, 1) == KK_OK && b == 0xFF);
+    KONTROL(f->read(f, 4095, &b, 1) == KK_OK && b == 0xFF);
+
+    /* Kural 1: yazma = AND */
+    b = 0xF0; KONTROL(f->prog(f, 10, &b, 1) == KK_OK);
+    b = 0x0F; KONTROL(f->prog(f, 10, &b, 1) == KK_OK);
+    KONTROL(f->read(f, 10, &b, 1) == KK_OK && b == 0x00);
+
+    /* Adres eşlemesi: KKFS adresi 0 = karttaki 100. blok */
+    sd.blok.oku(&sd.blok, 100, ham);
+    KONTROL(ham[10] == 0x00 && ham[11] == 0xFF);
+
+    /* Sayfa (blok) sınırını aşan yazma reddedilmeli, hiçbir şey yazılmamalı */
+    memset(veri, 0x00, sizeof(veri));
+    KONTROL(f->prog(f, 500, veri, 20) == KK_ERR_ARG);
+    KONTROL(f->read(f, 500, &b, 1) == KK_OK && b == 0xFF);
+
+    /* Blok sınırını aşan OKUMA serbest: 2 bloktan parça parça okunmalı */
+    for (uint32_t i = 0; i < 40; i++) veri[i] = (uint8_t)i;
+    f->prog(f, 492, veri, 20);
+    f->prog(f, 512, veri + 20, 20);
+    memset(veri, 0xAA, sizeof(veri));
+    KONTROL(f->read(f, 492, veri, 40) == KK_OK);
+    hepsi_ok = 1;
+    for (uint32_t i = 0; i < 40; i++) if (veri[i] != (uint8_t)i) hepsi_ok = 0;
+    KONTROL(hepsi_ok);
+
+    /* İçeriği değiştirmeyen yazma (0xFF yazmak) karta gitmemeli: SD'yi boşuna yıpratmamak için */
+    yazma_once = sd.yazilan_blok;
+    b = 0xFF; KONTROL(f->prog(f, 1000, &b, 1) == KK_OK);
+    KONTROL(sd.yazilan_blok == yazma_once && a.atlanan_yazma == 1);
+
+    /* Sınır dışı */
+    KONTROL(f->erase(f, 16) == KK_ERR_ARG);
+    KONTROL(f->read(f, 16 * 4096, &b, 1) == KK_ERR_ARG);
+
+    /* Uçtan uca: çöp dolu kart -> format -> 1.000 kayıt -> yeniden açılış -> hepsi okunmalı */
+    KONTROL(kkfs_format(f, T_FMT) == KK_OK);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    hepsi_ok = 1;
+    for (uint32_t i = 0; i < 1000; i++) if (t_ekle_zaman(&fs, 5000 + i) != KK_OK) hepsi_ok = 0;
+    KONTROL(hepsi_ok);
+    KONTROL(kkfs_mount(&fs, f) == KK_OK);
+    {
+        uint32_t ilk, son; int kesintisiz;
+        uint32_t adet = t_oku_say(&fs, 0, 0xFFFFFFFFu, &ilk, &son, &kesintisiz, NULL);
+        KONTROL(adet == 1000 && ilk == 1 && son == 1000 && kesintisiz);
+        adet = t_oku_say(&fs, 5600, 5609, &ilk, &son, &kesintisiz, NULL);
+        KONTROL(adet == 10 && ilk == 601 && son == 610);
+    }
+    printf("  1000 kayit: %lu blok okundu, %lu blok yazildi (kayit basina ~%lu yazma)\n",
+           (unsigned long)a.okunan_blok, (unsigned long)a.yazilan_blok,
+           (unsigned long)((a.yazilan_blok + 500u) / 1000u));
+    sd_sim_yok_et(&sd);
+}
+
+/* ------------------------------------------------------------------ */
 /* RASTGELE KESİNTİ TESTİ
  *
  * "Denetçi" (t_denetle) flash'ı KKFS'nin kodunu KULLANMADAN tarar: geçerli segmentleri
@@ -820,19 +902,30 @@ static void t_denetle(const kk_flash_t *f, uint32_t format_kimligi, t_denetim_t 
     }
 }
 
-static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
+/* Kesinti testinin "ortam"ı: hangi bellek, elektrik nasıl kesilip verilir */
+typedef struct {
+    const kk_flash_t *f;
+    void (*kes)(void *ctx, int32_t birim);
+    void (*ver)(void *ctx);
+    void *ctx;
+    uint32_t butce_mod;                /* kesinti, 0..butce_mod-1 birim sonra */
+} t_ortam_t;
+
+typedef struct {
+    unsigned k1, k2, k3, k4, k5;
+} t_ihlal_t;
+
+static t_ihlal_t t_kesinti_dongusu(const t_ortam_t *o, uint32_t tur_sayisi, uint32_t tohum)
 {
     static t_denetim_t d;              /* büyük yapı: yığın (stack) yerine statik bellekte */
-    flash_sim_t sim;
-    const kk_flash_t *f = &sim.flash;
+    const kk_flash_t *f = o->f;
     kkfs_t fs;
     uint32_t rng = tohum;
     uint32_t onaylanan = 0;            /* KK_OK dönen en son kaydın sıra numarası */
     uint32_t toplam_yazilan = 0, atlanan_toplam = 0;
     unsigned ihlal_k1 = 0, ihlal_k2 = 0, ihlal_k3 = 0, ihlal_k4 = 0, ihlal_k5 = 0;
+    t_ihlal_t sonuc;
 
-    printf("[Rastgele kesinti: %lu tur, tohum %lu]\n", (unsigned long)tur_sayisi, (unsigned long)tohum);
-    flash_sim_olustur(&sim, RK_SEKTOR, tohum);
     kkfs_format(f, T_FMT);
 
     for (uint32_t tur = 0; tur < tur_sayisi; tur++) {
@@ -871,9 +964,9 @@ static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
             onaylanan = fs.sonraki_sira_no - 1;    /* kesintide yazılıp KK_OK'u dönemeyen kayıt da kalıcı olmuş olabilir */
         }
 
-        /* Rastgele bir süre sonra elektriği kes: 0..9999 iş birimi (~0..300 kayıt) */
+        /* Rastgele bir süre sonra elektriği kes (flash: 0..9999 iş birimi, ~0..300 kayıt) */
         rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-        flash_sim_kes(&sim, (int32_t)(rng % 10000u));
+        o->kes(o->ctx, (int32_t)(rng % o->butce_mod));
 
         /* Elektrik gidene kadar kayıt yaz */
         for (;;) {
@@ -890,19 +983,82 @@ static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
             onaylanan = k.sira_no;
             toplam_yazilan++;
         }
-        flash_sim_elektrik_ver(&sim);
+        o->ver(o->ctx);
     }
 
     printf("  %lu kesinti, %lu kayit onaylandi, %lu segment acildi, %lu yarim kayit atlandi\n",
            (unsigned long)tur_sayisi, (unsigned long)toplam_yazilan,
            (unsigned long)fs.segment_sira, (unsigned long)atlanan_toplam);
     printf("  ihlaller: K1=%u K2=%u K3=%u K4=%u K5=%u\n", ihlal_k1, ihlal_k2, ihlal_k3, ihlal_k4, ihlal_k5);
-    KONTROL(ihlal_k1 == 0);
-    KONTROL(ihlal_k2 == 0);
-    KONTROL(ihlal_k3 == 0);
-    KONTROL(ihlal_k4 == 0);
-    KONTROL(ihlal_k5 == 0);
+    sonuc.k1 = ihlal_k1; sonuc.k2 = ihlal_k2; sonuc.k3 = ihlal_k3; sonuc.k4 = ihlal_k4; sonuc.k5 = ihlal_k5;
+    return sonuc;
+}
+
+static void t_flash_kes(void *ctx, int32_t birim) { flash_sim_kes((flash_sim_t *)ctx, birim); }
+static void t_flash_ver(void *ctx)                { flash_sim_elektrik_ver((flash_sim_t *)ctx); }
+static void t_sd_kes(void *ctx, int32_t birim)    { sd_sim_kes((sd_sim_t *)ctx, birim); }
+static void t_sd_ver(void *ctx)                   { sd_sim_elektrik_ver((sd_sim_t *)ctx); }
+
+static void t_ihlalsiz_olmali(t_ihlal_t i)
+{
+    KONTROL(i.k1 == 0);
+    KONTROL(i.k2 == 0);
+    KONTROL(i.k3 == 0);
+    KONTROL(i.k4 == 0);
+    KONTROL(i.k5 == 0);
+}
+
+/* T2: KKFS doğrudan (simüle) flash üzerinde */
+static void test_rastgele_kesinti(uint32_t tur_sayisi, uint32_t tohum)
+{
+    flash_sim_t sim;
+    t_ortam_t o;
+
+    printf("[Rastgele kesinti: %lu tur, tohum %lu]\n", (unsigned long)tur_sayisi, (unsigned long)tohum);
+    flash_sim_olustur(&sim, RK_SEKTOR, tohum);
+    o.f = &sim.flash; o.kes = t_flash_kes; o.ver = t_flash_ver; o.ctx = &sim; o.butce_mod = 10000u;
+    t_ihlalsiz_olmali(t_kesinti_dongusu(&o, tur_sayisi, tohum));
     flash_sim_yok_et(&sim);
+}
+
+/* T11: KKFS, SD adaptörü üzerinden (simüle) SD kartta. Kesinti birimi = blok yazma.
+ * Döndürdüğü ihlal sayıları, yırtılma modeline göre değerlendirilir. */
+#define RK_SD_BAS_BLOK  16u                    /* KKFS alanı kartın 16. bloğundan başlasın */
+
+static t_ihlal_t t_sd_kesinti(sd_yirtik_t model, const char *ad, uint32_t tur_sayisi, uint32_t tohum,
+                              uint32_t *yirtik)
+{
+    static sd_sim_t sd;
+    static kk_sdflash_t a;
+    t_ortam_t o;
+    t_ihlal_t sonuc;
+
+    printf("[SD kesinti (%s): %lu tur, tohum %lu]\n", ad, (unsigned long)tur_sayisi, (unsigned long)tohum);
+    sd_sim_olustur(&sd, RK_SD_BAS_BLOK + RK_SEKTOR * 8u + 8u, model, tohum);
+    KONTROL(kk_sdflash_baslat(&a, &sd.blok, RK_SD_BAS_BLOK, RK_SEKTOR) == KK_OK);
+    o.f = &a.flash; o.kes = t_sd_kes; o.ver = t_sd_ver; o.ctx = &sd; o.butce_mod = 400u;
+    sonuc = t_kesinti_dongusu(&o, tur_sayisi, tohum);
+    printf("  %lu blok yazildi, %lu blok kesinti aninda yarim kaldi\n",
+           (unsigned long)sd.yazilan_blok, (unsigned long)sd.yirtik_blok);
+    *yirtik = sd.yirtik_blok;
+    sd_sim_yok_et(&sd);
+    return sonuc;
+}
+
+static void test_sd_kesinti(uint32_t tur_sayisi, uint32_t tohum)
+{
+    uint32_t yirtik;
+    t_ihlal_t cop;
+
+    /* Atomik ve önek modelleri: hiçbir ihlal olmamalı */
+    t_ihlalsiz_olmali(t_sd_kesinti(SD_YIRTIK_ATOMIK, "atomik", tur_sayisi, tohum, &yirtik));
+    KONTROL(yirtik == tur_sayisi);
+    t_ihlalsiz_olmali(t_sd_kesinti(SD_YIRTIK_ONEK, "onek", tur_sayisi, tohum, &yirtik));
+
+    /* Çöp modeli: SD kartın yarım bloğu tamamen bozduğu en kötü durum.
+     * Bu bir gereksinim testi değil, ÖLÇÜMDÜR: sistemin bu varsayıma ne kadar bağımlı olduğunu gösterir. */
+    cop = t_sd_kesinti(SD_YIRTIK_COP, "cop - olcum", tur_sayisi, tohum, &yirtik);
+    printf("  (cop modeli bir gereksinim degil, olcumdur: K2=%u kesintide onaylanmis veri kaybi)\n", cop.k2);
 }
 
 /* ------------------------------------------------------------------ */
@@ -921,6 +1077,8 @@ int main(void)
     test_ringbuf();
     test_tampon_boyutu();
     test_rastgele_kesinti(10000u, 2026u);
+    test_sdflash();
+    test_sd_kesinti(10000u, 2026u);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
     return kalan == 0 ? 0 : 1;

@@ -18,6 +18,7 @@
 | T2b | 2026-10-22 | 10.000 kesinti testinin tekrarı + **K5** (okuyucu) | **0 ihlal** (K1–K5), 179 / 179 |
 | T5 | 2026-10-24 | Ring buffer + **tampon boyutu yeterliliği** (en kötü durum simülasyonu) | En yüksek doluluk **40 / 64**, **0 kayıp**; 199 / 199 |
 | T2c | 2026-11-15 | T1–T5 tekrarı, **farklı derleyici** (GCC 16.2, 64-bit, temiz kurulum) | **199 / 199**, sayılar T2b ile birebir aynı |
+| T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -308,6 +309,46 @@ DMA ya da çok çekirdekli bir sistemde donanım bariyeri (`__DMB`) gerekir.
 **Anlamı:** Sonuçlar belirli bir derleyiciye, sürüme ya da 32/64 bit farkına bağlı değildir; aynı tohumla aynı senaryolar
 birebir yeniden üretilmiştir. Kod, tanımsız davranışa (undefined behavior) bağlı gizli bir hata içerseydi farklı
 derleyici ve mimaride sonuçların değişmesi beklenirdi.
+
+---
+
+## T11 — SD kart adaptörü ve SD kartın kesinti davranışı
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Kod** | `kkfs/src/kk_sdflash.c`, `kkfs/test_pc/sd_sim.c` — dal `h6-sd-adaptor` |
+| **Ortam** | MinGW-W64 GCC 16.2.0 |
+| **Ham çıktı** | `docs/test_kayitlari/2026-11-30_sd_adaptor_T11.txt` |
+| **Sonuç** | **239 / 239** kontrol geçti; T2 sayıları değişmedi (1.452.064 kayıt, 0 ihlal) |
+
+### Arka plan
+SPI flash modülü temin edilemediği için kayıt ortamı microSD kart oldu. KKFS'nin kodu değiştirilmedi: SD kart, flash kurallarını
+yazılımla taklit eden bir **adaptör** üzerinden kullanılır (oku: blok oku; yaz: blok oku → AND → blok yaz; sil: 8 bloğa 0xFF).
+
+### Adaptör testleri
+Flash kuralları (AND ile yazma, sektör silme, sayfa sınırı), adres eşlemesi (`bas_blok`), bloklar arası okuma, içeriği değiştirmeyen
+yazmanın karta gönderilmemesi ve uçtan uca kullanım (rastgele çöp dolu karta format → 1.000 kayıt → yeniden açılış → 1.000'inin de okunması)
+doğrulandı. **Maliyet:** 1.000 kayıt için 1.100 blok yazması — 32 B'lık kayıt için 512 B'lık blok yazıldığından ≈ 16× yazma büyütmesi.
+
+### Kesinti testi: üç yırtılma modeli
+SD standardı, yazılırken elektriği kesilen bir bloğun ne olacağını **garanti etmez**. Bu yüzden simülatörde üç model denendi
+(her biri 10.000 rastgele kesinti, tohum 2026, kesinti birimi = blok yazma):
+
+| Model | Kesinti anında blok | Onaylanan kayıt | K1 | K2 | K3 | K4 | K5 |
+|---|---|---|---|---|---|---|---|
+| Atomik | Ya tamamen eski ya tamamen yeni | 1.850.066 | 0 | 0 | 0 | 0 | 0 |
+| Önek | Baştan bir kısmı yeni, kalanı eski | 1.850.407 | 0 | 0 | 0 | 0 | 0 |
+| Çöp (en kötü) | Bütün blok anlamsız veri | 1.836.781 | 0 | **8.762** | **0** | 0 | 0 |
+
+**Yorum:**
+- **Önek modelinde bile kayıp yok:** Adaptör bir bloğu yeniden yazarken eski kayıtları **aynı byte'larla** yazar; blok yarım kalsa da bu byte'lar değişmez.
+- **Çöp modelinde:** Yarım kalan bloktaki önceden onaylanmış kayıtlar kaybolur (en fazla 15 kayıt ≈ 10 Hz'de 1,5 s). Ancak **K3 = 0:**
+  hiçbir bozuk kayıt geçerli kabul edilmemiştir (CRC), **K1 = 0:** sistem her seferinde açılmıştır. En kötü durumda bile sonuç
+  **"yanlış veri" değil, "eksik veri"dir.**
+- **Önlem (çok katmanlı koruma):** Çöp modelindeki kayıp, ancak elektrik bir SD yazmasının **ortasında** kesilirse oluşur. Güç kesintisi
+  algılama (T10) ve kondansatör ile, elektrik gittiği anda yeni yazma başlatılmayacak ve devam eden yazma kondansatör enerjisiyle
+  tamamlanacaktır. Bu önlemin gerçek kartta etkinliği T6'da ölçülecektir.
 
 ---
 

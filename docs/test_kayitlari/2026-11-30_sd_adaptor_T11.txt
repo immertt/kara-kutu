@@ -1,0 +1,35 @@
+﻿=== KKFS PC testleri ===
+[CRC32]
+[Flash kurallari]
+[Kayit formati]
+[Kesinti: yazma sirasinda]
+[Kesinti: silme sirasinda]
+[kkfs_format]
+[kkfs_mount]
+[kkfs_ekle]
+[Okuma ve zaman sorgusu]
+  2047 segmentte zaman sorgusu: 11 baslik okundu (dogrusal arama: 2047)
+[Ring buffer]
+[Tampon boyutu (T5): 100 Hz, her silme 400 ms]
+  200000 kayit uretildi, 1575 sektor silme (her biri 400 ms varsayildi)
+  en yuksek doluluk: 40 / 64 yuva, kayip: 0
+[Rastgele kesinti: 10000 tur, tohum 2026]
+  10000 kesinti, 1452064 kayit onaylandi, 11508 segment acildi, 11751 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0
+[SD adaptoru]
+  1000 kayit: 2288 blok okundu, 1100 blok yazildi (kayit basina ~1 yazma)
+[SD kesinti (atomik): 10000 tur, tohum 2026]
+  10000 kesinti, 1850066 kayit onaylandi, 14605 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0
+  1998424 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+[SD kesinti (onek): 10000 tur, tohum 2026]
+  10000 kesinti, 1850407 kayit onaylandi, 14610 segment acildi, 758 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0
+  1998424 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+[SD kesinti (cop - olcum): 10000 tur, tohum 2026]
+  10000 kesinti, 1836781 kayit onaylandi, 14886 segment acildi, 155488 yarim kayit atlandi
+  ihlaller: K1=0 K2=8762 K3=0 K4=0 K5=0
+  1998424 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+  (cop modeli bir gereksinim degil, olcumdur: K2=8762 kesintide onaylanmis veri kaybi)
+
+SONUC: 239 kontrol gecti, 0 kontrol kaldi
