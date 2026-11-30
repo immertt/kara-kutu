@@ -14,10 +14,12 @@ extern TIM_HandleTypeDef htim3;
 #define LCD_EN     0x04
 #define LCD_BL     0x08
 
+static uint8_t arka_isik = LCD_BL;       /* her gönderimde arka ışık bitinin değeri */
+
 /* 4 bitlik veriyi LCD'ye gönderir: EN'i 1 yapıp 0 yapmak = "bunu oku" */
 static void lcd_yaz4(uint8_t bitler)
 {
-  uint8_t d = bitler | LCD_BL;
+  uint8_t d = bitler | arka_isik;
   uint8_t sira[2] = { d | LCD_EN, d & ~LCD_EN };
   HAL_I2C_Master_Transmit(&hi2c3, LCD_ADRES, sira, 2, 10);
 }
@@ -56,6 +58,15 @@ void lcd_imlec(uint8_t sutun, uint8_t satir)
 void lcd_yaz(const char *s)
 {
   while (*s) lcd_gonder((uint8_t)*s++, LCD_RS);
+}
+
+
+void lcd_arka_isik(uint8_t acik)
+{
+  uint8_t d;
+  arka_isik = acik ? LCD_BL : 0;
+  d = arka_isik;                         /* EN = 0: LCD'ye veri gitmez, yalnızca arka ışık pini değişir */
+  HAL_I2C_Master_Transmit(&hi2c3, LCD_ADRES, &d, 1, 10);
 }
 
 /* ======================= Buzzer ======================= */

@@ -1,0 +1,37 @@
+D15 — A2: güç kesintisi yönetimi, ham SWV çıktısı (kısaltılmış: açılış, kesinti öncesi/sonrası satırlar, tüm kesinti satırları)
+Tarih: 2026-12-01, dal h8-ana-uygulama
+Yöntem: gerilim bölücünün üst ucu kartın 5V pininden çekildi / geri takıldı (kart USB'den beslenmeye devam etti), 3 kez.
+Not: ilk satırın başı kopyalanırken kesilmiş.
+
+...== Kara Kutu v0.3 (A2: guc kesintisi yonetimi) ===
+Ivmeolcer WHO_AM_I = 0x3F (beklenen 0x3F)
+RTC gecerli
+SD CMD0  -> R1=0x01, deneme 1 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 1 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+KKFS mount: rc=0, 28 ms, ikili arama, segment 53, sonraki sira no 6639, atlanan yuva 0
+Acilis kaydi yazildi: sira no 6639
+Kayit basladi (100 ms periyot)
+[    1 s] kayit 9 (son sira 6648) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 995/998/1008 | tik en uzun 1000 us | 5V 4016 mV
+[   13 s] kayit 129 (son sira 6768) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 947/1155/12033 | tik en uzun 1000 us | 5V 4094 mV
+!!! GUC KESINTISI (t = 13155 ms): tamponda 0 kayit vardi, yazildi; guc kaybi kaydi YAZILDI (sira 6770..6770); dogrulamadan bu yana 954 us
+[   14 s] kayit 130 (son sira 6770) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 947/1153/12033 | tik en uzun 1000 us | 5V 10 mV
+[   20 s] kayit 130 (son sira 6770) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 947/1153/12033 | tik en uzun 1000 us | 5V 4 mV
+[   21 s] kayit 130 (son sira 6770) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 947/1153/12033 | tik en uzun 1000 us | 5V 4196 mV
+Guc geri geldi (3824 mV): kayit devam ediyor, guc geldi kaydi yazildi
+[   22 s] kayit 140 (son sira 6781) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 912/1177/12033 | tik en uzun 1000 us | 5V 4048 mV
+[   29 s] kayit 210 (son sira 6851) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 912/1123/12033 | tik en uzun 1000 us | 5V 4074 mV
+!!! GUC KESINTISI (t = 29566 ms): tamponda 0 kayit vardi, yazildi; guc kaybi kaydi YAZILDI (sira 6857..6857); dogrulamadan bu yana 929 us
+[   30 s] kayit 215 (son sira 6857) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 912/1118/12033 | tik en uzun 1000 us | 5V 8 mV
+[   36 s] kayit 215 (son sira 6857) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 912/1118/12033 | tik en uzun 1000 us | 5V 42 mV
+Guc geri geldi (3854 mV): kayit devam ediyor, guc geldi kaydi yazildi
+[   37 s] kayit 221 (son sira 6864) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 912/1161/12033 | tik en uzun 1000 us | 5V 4082 mV
+[   45 s] kayit 301 (son sira 6944) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 882/1115/12033 | tik en uzun 1000 us | 5V 4130 mV
+!!! GUC KESINTISI (t = 45048 ms): tamponda 0 kayit vardi, yazildi; guc kaybi kaydi YAZILDI (sira 6945..6945); dogrulamadan bu yana 887 us
+[   46 s] kayit 301 (son sira 6945) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 882/1115/12033 | tik en uzun 1000 us | 5V 2 mV
+[   51 s] kayit 301 (son sira 6945) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 882/1115/12033 | tik en uzun 1000 us | 5V 22 mV
+Guc geri geldi (3880 mV): kayit devam ediyor, guc geldi kaydi yazildi
+[   52 s] kayit 309 (son sira 6954) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 882/1114/12033 | tik en uzun 1000 us | 5V 4066 mV
+Ekleme suresi dagilimi: <1ms 314 | 1-2ms 46 | 2-5ms 25 | 5-20ms 4 | >=20ms 0 | hata 0
+[   60 s] kayit 389 (son sira 7034) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1144/12878 | tik en uzun 1001 us | 5V 4086 mV

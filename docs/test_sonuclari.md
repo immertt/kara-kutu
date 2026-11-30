@@ -28,6 +28,7 @@
 | T13 | 2026-12-01 | SD adaptörüne **tek bloklu önbellek** + önbellek tutarlılık testleri, tüm testlerin tekrarı | Karttan okuma 2.281 → **189** blok (1000 kayıt); kesinti testlerinin sonuçları **birebir aynı**; **275 / 275** |
 | D13 | 2026-12-01 | Önbellekli adaptörle gerçek SD kartta mount / ekleme / okuma | Mount 81 → **27 ms** (tam tarama 2.994 ms, sonuç **aynı**); tüm kayıtları okuma 77 → **10 ms**; 70 / 70 kayıt doğru |
 | D14 | 2026-12-01 | **A1: 10 Hz sürekli kayıt** (kesme → ring buffer → KKFS), 95 s ölçüm | 950 kayıt, **kayıp 0**, tampon en çok **1 / 64**, tik en uzun **1.001 µs** (G6); ekleme ort. 1,16 ms, en çok 12,9 ms |
+| D15 | 2026-12-01 | **A2: güç kesintisi yönetimi** (algıla → tamponu boşalt → güç kaybı kaydı → bekle → devam), 3 kasıtlı kesinti | **3 / 3** algılandı, güç kaybı kaydı **3 / 3 yazıldı**, doğrulamadan sonra işlem **887–954 µs**; sıra numaraları boşluksuz |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -722,6 +723,40 @@ kadar yazılanlarla tutarlı), atlanan yuva 0 → KKFS ani durdurmadan sonra kal
 **Sonuç:** 10 Hz'de sistemin çok büyük payı var: en kötü ekleme 12,9 ms, tampon hiç 1'in üstüne çıkmadı. Olay modunda
 (100 Hz, kayıt başına 10 ms) segment açılışı sırasında 1–2 kaydın tamponda beklemesi beklenir; 64'lük tampon fazlasıyla
 yeterlidir (T5'te 400 ms'lik en kötü silme varsayımıyla bile en çok 40 / 64 bulunmuştu).
+
+---
+
+## D15 — A2: güç kesintisi yönetimi
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-01 |
+| **Kod** | dal `h8-ana-uygulama` — `uygulama.c`: `kesinti_isle`, `guc_geri_geldi`, `sistem_kaydi_yaz`; `arayuz.c`: `lcd_arka_isik` |
+| **Yöntem** | T10'daki gibi: gerilim bölücünün üst ucu kartın 5V pininden çekildi (kart USB'den çalışmaya devam eder, ADC "elektrik gitti" görür); ~5–8 s sonra geri takıldı. 3 kez. |
+| **Ham kayıt** | `docs/test_kayitlari/D15_a2_guc_kesintisi_2026-12-01.txt` |
+
+**Davranış:** Watchdog alarmı 3 ms doğrulanınca kesme örneklemeyi durdurur; ana döngü (her turun başında) tamponda
+bekleyenleri SD'ye yazar, `KK_TIP_SISTEM` / kod 2 "güç kaybı" kaydı ekler, SD'ye dokunmayı bırakır, LCD arka ışığını
+kapatır. Elektrik geri gelirse (kart kapanmadan) kod 3 "güç geldi" kaydı yazılır ve örnekleme sürer. Watchdog'un
+şüphelendiği sırada alınan örnekler `KK_BAYRAK_KESINTIDE` ile işaretlenir.
+
+| Kesinti | t (ms) | Kesintiden önce son örnek | Güç kaybı kaydı | Doğrulamadan sonra işlem süresi | Geri gelince |
+|---|---|---|---|---|---|
+| 1 | 13.155 | 6769 | **6770 yazıldı** | **954 µs** | 6771 "güç geldi", örnekler 6772'den devam |
+| 2 | 29.566 | 6856 | **6857 yazıldı** | **929 µs** | 6858 "güç geldi", 6859'dan devam |
+| 3 | 45.048 | 6944 | **6945 yazıldı** | **887 µs** | 6946 "güç geldi", 6947'den devam |
+
+- Üç kesintide de kesik kaldığı sürece **hiç kayıt yazılmadı** (kayıt sayısı sabit kaldı), ADC 0–82 mV gösterdi.
+- Sıra numaraları **boşluksuz**: kesintiler ve geri dönüşler kayıt akışının içinde sistem kayıtları olarak yer aldı
+  (örn. 2. kesinti: 6852–6856 örnek, 6857 güç kaybı, 6858 güç geldi, 6859… örnek).
+- Kesintiler sırasında ve sonrasında **kayıp 0**, tampon en çok 1 / 64, tik en uzun 1.000–1.001 µs.
+
+**Yorum ve sınır:** Ölçülen 0,9 ms, tamponun boş olduğu durumdur (10 Hz'de kayıtlar zaten anında yazılıyor): tek iş
+güç kaybı kaydını yazmaktır (≈ 1 kayıt ekleme). Gerçek kesintide toplam süreye şunlar da eklenir: 3 ms doğrulama
+filtresi + ana döngünün o anda yapmakta olduğu iş (en kötü: bir segment açılışı ≈ 13 ms, ya da saniyelik LCD/I2C
+güncellemesi) + bekleyen kayıtlar + güç kaybı kaydının yeni segment açtırması (≈ 13 ms). Kaba üst sınır ≈ **30–40 ms**;
+kondansatörün bu süreyi sağlayıp sağlamadığı **D4**'te gerçek kesintiyle ölçülecektir. Bu testte kart USB'den
+beslenmeye devam ettiği için enerji yeterliliği **sınanmamıştır**; sınanan, algılama ve yazılımın davranışıdır.
 
 ---
 

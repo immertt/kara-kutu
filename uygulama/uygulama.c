@@ -8,6 +8,9 @@
  *
  * SD kart bir yazmada onlarca ms meşgul kalabilir; bu sırada örnekleme kesmede sürer, kayıtlar
  * ring buffer'da bekler (G6: belleğe yazma örneklemeyi durdurmaz).
+ *
+ * GÜÇ KESİNTİSİ (tasarim.md §8): kesme kesintiyi doğruladığı anda örneklemeyi durdurur; ana döngü
+ * tamponda bekleyenleri SD'ye yazar, bir "güç kaybı" sistem kaydı ekler ve SD'ye dokunmayı bırakır.
  */
 #include <stdio.h>
 #include <string.h>
@@ -29,7 +32,9 @@ extern TIM_HandleTypeDef htim6;
 #define KKFS_SD_ALAN_SONDAN   32768ul    /* alan, kartın sonundan 16 MB geride başlar (D10) */
 
 /* KK_TIP_SISTEM kayıtlarında olayın türü, kaydın "ayrilmis" byte'ında (ofset 27) tutulur */
-#define SISTEM_ACILIS         1u
+#define SISTEM_ACILIS         1u         /* cihaz açıldı */
+#define SISTEM_GUC_KAYBI      2u         /* elektrik kesildi (bu kayıttan sonra SD'ye yazılmaz) */
+#define SISTEM_GUC_GELDI      3u         /* kart kapanmadan elektrik geri geldi, kayıt devam ediyor */
 
 /* ---------------- Paylaşılan durum (kesme <-> ana döngü) ---------------- */
 static ringbuf_t rb;                          /* kesme koyar, ana döngü alır (kilitsiz, tasarim.md §5.1) */
@@ -40,6 +45,10 @@ static volatile uint16_t zaman_ms = 0;
 static volatile uint8_t  rtc_gecersiz = 0;
 static volatile int16_t  sicaklik = 0;        /* 0,25 °C; ana döngü saniyede bir I2C'den günceller */
 
+/* Güç kesintisi: kesme işaretler, ana döngü işler */
+static volatile uint8_t  kesinti_var = 0;     /* 1: kesme kesintiyi doğruladı, ana döngü henüz işlemedi */
+static volatile uint32_t kesinti_cyc = 0;     /* doğrulandığı an (DWT), işlem süresini ölçmek için */
+
 /* G6 ölçümü: iki TIM6 kesmesi arasındaki en uzun süre (DWT döngüsü; 168.000 = 1 ms) */
 static volatile uint32_t tik_onceki = 0;
 static volatile uint32_t tik_en_uzun = 0;
@@ -48,6 +57,7 @@ static volatile uint32_t tik_en_uzun = 0;
 static kk_sdflash_t kkfs_sd;
 static kkfs_t fs;
 static uint8_t  kkfs_hazir = 0;
+static uint8_t  kesik_mod = 0;                /* 1: güç kaybı kaydı yazıldı, SD'ye dokunulmuyor */
 static uint32_t ekle_adet = 0, ekle_hata = 0;
 static uint32_t ekle_en_az = 0xFFFFFFFFu, ekle_en_cok = 0;
 static uint64_t ekle_toplam = 0;
@@ -69,6 +79,7 @@ static void ornek_al(void)
   k.mesafe_cm = sonar_mesafe_cm(HAL_GetTick());
   if (k.mesafe_cm == SONAR_GECERSIZ) k.bayraklar |= KK_BAYRAK_MESAFE_GECERSIZ;
   if (rtc_gecersiz)                  k.bayraklar |= KK_BAYRAK_RTC_GECERSIZ;
+  if (guc_durum() != GUC_NORMAL)     k.bayraklar |= KK_BAYRAK_KESINTIDE;   /* watchdog şüphelenirken alındı */
   k.sicaklik = sicaklik;
   k.isik     = isik_oku();
   n = titresim_al_sifirla();
@@ -92,6 +103,13 @@ static void tik_1ms(void)
   }
   guc_izle_1ms();
   buzzer_tik_1ms();
+
+  if (kayit_acik && guc_durum() == GUC_KESIK)
+  {
+    kayit_acik  = 0;                          /* kesinti doğrulandı: yeni kayıt üretme */
+    kesinti_cyc = DWT->CYCCNT;
+    kesinti_var = 1;                          /* ana döngü tamponu boşaltıp güç kaybı kaydını yazacak */
+  }
 
   if (kayit_acik && (ms_sayac % ORNEK_PERIYOT_MS) == 0)
   {
@@ -122,6 +140,23 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 void HAL_ADC_LevelOutOfWindowCallback(ADC_HandleTypeDef *hadc)
 {
   if (hadc->Instance == ADC2) guc_awd_isr();
+}
+
+/* ======================= SİSTEM KAYITLARI ======================= */
+
+/* Açılış / güç kaybı / güç geri geldi gibi olayları KKFS'ye yazar. Dönüş: kkfs_ekle'nin sonucu */
+static int sistem_kaydi_yaz(uint8_t kod, uint32_t zaman)
+{
+  kk_kayit_t k;
+
+  if (!kkfs_hazir) return KK_ERR_ARG;
+  memset(&k, 0, sizeof(k));
+  k.tip       = KK_TIP_SISTEM;
+  k.ayrilmis  = kod;
+  k.zaman_s   = zaman;
+  k.bayraklar = rtc_gecersiz ? KK_BAYRAK_RTC_GECERSIZ : 0;
+  if (kod == SISTEM_GUC_KAYBI) k.bayraklar |= KK_BAYRAK_KESINTIDE;
+  return kkfs_ekle(&fs, &k);
 }
 
 /* ======================= BAŞLATMA ======================= */
@@ -159,7 +194,7 @@ static int kkfs_ac(void)
 
 void uygulama_baslat(void)
 {
-  printf("\n=== Kara Kutu v0.2 (A1: 10 Hz surekli kayit) ===\n");
+  printf("\n=== Kara Kutu v0.3 (A2: guc kesintisi yonetimi) ===\n");
 
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* DWT döngü sayacı: µs ölçümleri için */
   DWT->CYCCNT = 0;
@@ -176,7 +211,7 @@ void uygulama_baslat(void)
   if (rtc_sicaklik(&s) == 0) sicaklik = s;
 
   lcd_baslat();
-  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.2");
+  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.3");
   lcd_imlec(0, 1); lcd_yaz("SD aciliyor...");
   guc_baslat();
 
@@ -190,14 +225,9 @@ void uygulama_baslat(void)
   }
 
   /* Açılış kaydı: "cihaz bu anda açıldı" (kesintiden sonra açılışlar raporda buradan sayılır) */
+  if (sistem_kaydi_yaz(SISTEM_ACILIS, rtc_unix()) == KK_OK)
   {
-    kk_kayit_t k;
-    memset(&k, 0, sizeof(k));
-    k.tip      = KK_TIP_SISTEM;
-    k.ayrilmis = SISTEM_ACILIS;
-    k.zaman_s  = rtc_unix();
-    k.bayraklar = rtc_gecersiz ? KK_BAYRAK_RTC_GECERSIZ : 0;
-    if (kkfs_ekle(&fs, &k) == KK_OK) printf("Acilis kaydi yazildi: sira no %lu\n", k.sira_no);
+    printf("Acilis kaydi yazildi: sira no %lu\n", fs.sonraki_sira_no - 1u);
   }
 
   /* Zamanı RTC'den al ve kaydı başlat. Bu andan sonra kesme her 100 ms'de kayıt üretir. */
@@ -256,13 +286,16 @@ static void durum_goster(void)
   s = sicaklik;                               /* okunamadıysa son bilinen değer */
   int16_t s_tam = (int16_t)(s / 4), s_kesir = (int16_t)((s < 0 ? -s : s) % 4 * 25);
 
-  if (rtc_oku(&z) == 0)
+  if (!kesik_mod && rtc_oku(&z) == 0)
   {
     snprintf(satir, sizeof satir, "%02u:%02u:%02u %3d.%02dC", z.saat, z.dakika, z.saniye, s_tam, s_kesir);
     lcd_imlec(0, 0); lcd_yaz(satir);
   }
-  snprintf(satir, sizeof satir, "Kayit:%-10lu", kkfs_hazir ? fs.sonraki_sira_no - 1u : 0ul);
-  lcd_imlec(0, 1); lcd_yaz(satir);
+  if (!kesik_mod)
+  {
+    snprintf(satir, sizeof satir, "Kayit:%-10lu", kkfs_hazir ? fs.sonraki_sira_no - 1u : 0ul);
+    lcd_imlec(0, 1); lcd_yaz(satir);
+  }
 
   printf("[%5lu s] kayit %lu (son sira %lu) | tampon en cok %lu/%u, kayip %lu | "
          "ekleme us en az/ort/en cok %lu/%lu/%lu | tik en uzun %lu us | 5V %lu mV\n",
@@ -279,11 +312,55 @@ static void dagilim_goster(void)
          ekle_dagilim[0], ekle_dagilim[1], ekle_dagilim[2], ekle_dagilim[3], ekle_dagilim[4], ekle_hata);
 }
 
+/* Kesinti doğrulandı: tamponu boşalt, güç kaybı kaydını yaz, SD'ye dokunmayı bırak.
+ * Gerçek kesintide bunların hepsi kondansatördeki enerjiyle yapılmak zorunda: süre ölçülür (D4). */
+static void kesinti_isle(void)
+{
+  uint32_t bekleyen = rb_doluluk(&rb);
+  uint32_t ilk_sira = fs.sonraki_sira_no;
+
+  tamponu_yaz();                                        /* 1) tamponda bekleyen kayıtlar SD'ye */
+  int rc = sistem_kaydi_yaz(SISTEM_GUC_KAYBI, zaman_s); /* 2) "elektrik burada gitti" */
+  uint32_t us = (DWT->CYCCNT - kesinti_cyc) / 168u;     /* doğrulamadan buraya kadar geçen süre */
+  kesik_mod = 1;                                        /* 3) artık SD'ye yazma yok */
+  lcd_arka_isik(0);                                     /* 4) akımı azalt */
+  HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);      /* kırmızı LED: kesik */
+
+  printf("!!! GUC KESINTISI (t = %lu ms): tamponda %lu kayit vardi, yazildi; guc kaybi kaydi %s "
+         "(sira %lu..%lu); dogrulamadan bu yana %lu us\n",
+         guc_kesinti_ms(), bekleyen, rc == KK_OK ? "YAZILDI" : "YAZILAMADI",
+         ilk_sira, fs.sonraki_sira_no - 1u, us);
+}
+
+/* Kart kapanmadan elektrik geri geldi: kayda devam */
+static void guc_geri_geldi(void)
+{
+  kesik_mod = 0;
+  lcd_arka_isik(1);
+  HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET);
+  int rc = sistem_kaydi_yaz(SISTEM_GUC_GELDI, zaman_s);
+  __disable_irq();
+  kayit_acik = kkfs_hazir;                              /* KKFS sağlamsa örneklemeye devam */
+  __enable_irq();
+  printf("Guc geri geldi (%lu mV): kayit %s, guc geldi kaydi %s\n", hat5v_mv(),
+         kkfs_hazir ? "devam ediyor" : "kapali", rc == KK_OK ? "yazildi" : "yazilamadi");
+}
+
 void uygulama_dongu(void)
 {
   static uint32_t son_sonar = 0, son_saniye = 0, son_dagilim = 0;
-  static uint8_t onceki_kesik = 0;
   uint32_t simdi = ms_sayac;
+
+  /* Güç kesintisi EN ÖNCE: kesme işaretlediyse hemen işle (her ms enerji demek) */
+  if (kesinti_var)
+  {
+    kesinti_var = 0;
+    kesinti_isle();
+  }
+  else if (kesik_mod && guc_durum() == GUC_NORMAL)
+  {
+    guc_geri_geldi();                         /* kart kapanmadan elektrik geri geldi */
+  }
 
   tamponu_yaz();
 
@@ -303,10 +380,4 @@ void uygulama_dongu(void)
     son_dagilim = simdi;
     dagilim_goster();
   }
-
-  /* Güç durumu değiştiyse bildir (A2'de burada tampon boşaltılıp "güç kaybı" kaydı yazılacak) */
-  uint8_t kesik = (guc_durum() == GUC_KESIK);
-  if (kesik && !onceki_kesik)       printf("!!! GUC KESINTISI (t = %lu ms)\n", guc_kesinti_ms());
-  else if (!kesik && onceki_kesik)  printf("Guc geri geldi (%lu mV)\n", hat5v_mv());
-  onceki_kesik = kesik;
 }

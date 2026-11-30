@@ -10,6 +10,7 @@
 void lcd_baslat(void);
 void lcd_imlec(uint8_t sutun, uint8_t satir);
 void lcd_yaz(const char *s);
+void lcd_arka_isik(uint8_t acik);                  /* 0: kapat (kesintide akımı azaltmak için), 1: aç */
 
 /* ---- Buzzer ---- */
 void buzzer_baslat(void);                          /* PWM donanımını başlatır (sessiz) */
