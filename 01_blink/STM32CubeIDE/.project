@@ -42,6 +42,11 @@
 			<locationURI>PARENT-2-PROJECT_LOC/kkfs/src</locationURI>
 		</link>
 		<link>
+			<name>uygulama</name>
+			<type>2</type>
+			<locationURI>PARENT-2-PROJECT_LOC/uygulama</locationURI>
+		</link>
+		<link>
 			<name>Drivers/CMSIS/system_stm32f4xx.c</name>
 			<type>1</type>
 			<locationURI>PARENT-1-PROJECT_LOC/Core/Src/system_stm32f4xx.c</locationURI>
