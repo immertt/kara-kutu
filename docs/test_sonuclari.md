@@ -18,6 +18,7 @@
 | T2b | 2026-10-22 | 10.000 kesinti testinin tekrarı + **K5** (okuyucu) | **0 ihlal** (K1–K5), 179 / 179 |
 | T5 | 2026-10-24 | Ring buffer + **tampon boyutu yeterliliği** (en kötü durum simülasyonu) | En yüksek doluluk **40 / 64**, **0 kayıp**; 199 / 199 |
 | T2c | 2026-11-15 | T1–T5 tekrarı, **farklı derleyici** (GCC 16.2, 64-bit, temiz kurulum) | **199 / 199**, sayılar T2b ile birebir aynı |
+| D8 | 2026-11-30 | microSD kartın SPI ile başlatılması ve ilk okuma (gerçek donanım) | 8 GB SDHC tanındı, ACMD41 3 ms, blok 0'da **55 AA** imzası doğru okundu |
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
@@ -309,6 +310,29 @@ DMA ya da çok çekirdekli bir sistemde donanım bariyeri (`__DMB`) gerekir.
 **Anlamı:** Sonuçlar belirli bir derleyiciye, sürüme ya da 32/64 bit farkına bağlı değildir; aynı tohumla aynı senaryolar
 birebir yeniden üretilmiştir. Kod, tanımsız davranışa (undefined behavior) bağlı gizli bir hata içerseydi farklı
 derleyici ve mimaride sonuçların değişmesi beklenirdi.
+
+---
+
+## D8 — microSD kartın SPI ile başlatılması (gerçek donanım)
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Kod** | `01_blink`, dal `h6-sd-surucu` — `sd_baslat`, `sd_blok_sayisi`, `sd_blok_oku` |
+| **Donanım** | HW-125 microSD modülü (AMS1117 3,3 V regülatör + 74LVC125 seviye dönüştürücü), Syrox 8 GB microSDHC Class 10 · SPI2: PB13 SCK, PB14 MISO (pull-up), PB15 MOSI, PD8 CS · modül 5V hattından beslendi |
+| **SPI hızı** | Başlatma 328 kHz (standart: < 400 kHz), sonrasında 10,5 MHz |
+
+| Adım | Komut | Beklenen | Ölçülen |
+|---|---|---|---|
+| Sıfırlama / SPI moduna geçiş | CMD0 | R1 = 0x01 | **0x01** |
+| Sürüm ve gerilim kontrolü | CMD8 (0x1AA) | R1 = 0x01, yankı 01 AA | **0x01, 01 AA** (SD sürüm 2) |
+| Başlatmanın tamamlanması | ACMD41 (HCS) | R1 = 0x00 | **0x00, 3 ms** |
+| Adresleme türü | CMD58 (OCR) | CCS biti | **OCR = C0FF8000** → SDHC, blok adresli |
+| Kapasite | CMD9 (CSD v2) | ≈ 8 GB | **15.728.640 blok = 7.680 MiB** |
+| İlk okuma | CMD17, blok 0 | Son iki byte 55 AA (MBR imzası) | **55 AA** ✓ |
+
+**Anlamı:** SD kartla SPI üzerinden doğru konuşulduğu, kartın SDHC olduğu (adaptörün blok adreslemesiyle uyumlu) ve bloğun
+bit bit doğru okunduğu kanıtlanmıştır. Modülün kartın ~4,2 V'luk "5V" hattından beslenmesi sorun yaratmamıştır.
 
 ---
 

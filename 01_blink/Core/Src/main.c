@@ -47,6 +47,7 @@ ADC_HandleTypeDef hadc2;
 I2C_HandleTypeDef hi2c3;
 
 SPI_HandleTypeDef hspi1;
+SPI_HandleTypeDef hspi2;
 
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
@@ -94,6 +95,7 @@ static void MX_I2C3_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_ADC2_Init(void);
+static void MX_SPI2_Init(void);
 /* USER CODE BEGIN PFP */
 static void guc_izle_1ms(void);
 /* USER CODE END PFP */
@@ -425,6 +427,151 @@ static uint32_t hat5v_mv(void)
   uint32_t ham = HAL_ADC_GetValue(&hadc2);        /* sürekli ölçümün en son sonucu */
   return ham * 3000u / 4095u * 2u;
 }
+
+/* ===================== SD kart (SPI2) - temel sürücü ===================== */
+static uint8_t sd_blok_adresli = 0;     /* 1: SDHC/SDXC (adres = blok no), 0: eski SD (adres = byte) */
+
+/* SPI2 üzerinden 1 byte gönderir, aynı anda gelen 1 byte'ı döndürür */
+static uint8_t sd_xfer(uint8_t gonder)
+{
+  uint8_t gelen = 0xFF;
+  HAL_SPI_TransmitReceive(&hspi2, &gonder, &gelen, 1, 10);
+  return gelen;
+}
+
+static void sd_sec(void)
+{
+  HAL_GPIO_WritePin(SD_CS_GPIO_Port, SD_CS_Pin, GPIO_PIN_RESET);
+  sd_xfer(0xFF);
+}
+
+static void sd_birak(void)
+{
+  HAL_GPIO_WritePin(SD_CS_GPIO_Port, SD_CS_Pin, GPIO_PIN_SET);
+  sd_xfer(0xFF);                          /* fazladan 8 saat: kart MISO hattını bıraksın */
+}
+
+/* 6 byte'lık komut gönderir, R1 cevabını döndürür (cevap yoksa 0xFF) */
+static uint8_t sd_komut(uint8_t cmd, uint32_t arg, uint8_t crc)
+{
+  sd_xfer(0xFF);
+  sd_xfer(0x40 | cmd);                    /* başlangıç bitleri 01 + komut no */
+  sd_xfer((uint8_t)(arg >> 24));
+  sd_xfer((uint8_t)(arg >> 16));
+  sd_xfer((uint8_t)(arg >> 8));
+  sd_xfer((uint8_t)arg);
+  sd_xfer(crc);                           /* SPI modunda yalnızca CMD0 ve CMD8 için CRC önemli */
+  for (int i = 0; i < 10; i++)            /* cevap en fazla 8 byte içinde gelir */
+  {
+    uint8_t r1 = sd_xfer(0xFF);
+    if ((r1 & 0x80) == 0) return r1;      /* en üst bit 0 ise geçerli cevap */
+  }
+  return 0xFF;
+}
+
+/* Kartın veri başlangıç işaretini (0xFE) bekler. 1: geldi, 0: zaman aşımı */
+static int sd_veri_bekle(uint32_t ms)
+{
+  uint32_t t0 = HAL_GetTick();
+  while (HAL_GetTick() - t0 < ms)
+  {
+    uint8_t b = sd_xfer(0xFF);
+    if (b == 0xFE) return 1;
+    if (b != 0xFF) return 0;              /* hata işareti */
+  }
+  return 0;
+}
+
+/* SD kartı SPI modunda başlatır. 0: başarılı, eksi: hangi adımda kaldığı */
+static int sd_baslat(void)
+{
+  uint8_t r1, r7[4], ocr[4];
+
+  __HAL_SPI_ENABLE(&hspi2);
+  HAL_GPIO_WritePin(SD_CS_GPIO_Port, SD_CS_Pin, GPIO_PIN_SET);
+  for (int i = 0; i < 10; i++) sd_xfer(0xFF);       /* 1) CS yüksekken 80 saat: uyan */
+
+  sd_sec();                                          /* 2) CMD0: sıfırlan, SPI moduna geç */
+  r1 = sd_komut(0, 0, 0x95);
+  sd_birak();
+  printf("SD CMD0  -> R1=0x%02X (beklenen 0x01)\n", r1);
+  if (r1 != 0x01) return -1;
+
+  sd_sec();                                          /* 3) CMD8: sürüm 2 mi, 3,3 V uygun mu */
+  r1 = sd_komut(8, 0x000001AA, 0x87);
+  for (int i = 0; i < 4; i++) r7[i] = sd_xfer(0xFF);
+  sd_birak();
+  printf("SD CMD8  -> R1=0x%02X, yanki=%02X %02X (beklenen 01 AA)\n", r1, r7[2], r7[3]);
+  if (r1 != 0x01 || r7[2] != 0x01 || r7[3] != 0xAA) return -2;
+
+  uint32_t t0 = HAL_GetTick();                       /* 4) ACMD41: hazır olana kadar tekrarla */
+  do
+  {
+    sd_sec();
+    sd_komut(55, 0, 0x01);                           /* sonraki komut "uygulama komutu" */
+    r1 = sd_komut(41, 0x40000000, 0x01);             /* HCS biti: büyük kartları destekliyoruz */
+    sd_birak();
+  } while (r1 != 0x00 && HAL_GetTick() - t0 < 1000);
+  printf("SD ACMD41-> R1=0x%02X, %lu ms (beklenen 0x00)\n", r1, HAL_GetTick() - t0);
+  if (r1 != 0x00) return -3;
+
+  sd_sec();                                          /* 5) CMD58: OCR -> adresleme türü */
+  r1 = sd_komut(58, 0, 0x01);
+  for (int i = 0; i < 4; i++) ocr[i] = sd_xfer(0xFF);
+  sd_birak();
+  sd_blok_adresli = (ocr[0] & 0x40) ? 1 : 0;         /* CCS biti */
+  printf("SD CMD58 -> OCR=%02X%02X%02X%02X, %s\n", ocr[0], ocr[1], ocr[2], ocr[3],
+         sd_blok_adresli ? "SDHC/SDXC (blok adresli)" : "eski SD (byte adresli)");
+  if (r1 != 0x00) return -4;
+
+  __HAL_SPI_DISABLE(&hspi2);                         /* 6) hızı artır: 42 MHz / 4 = 10,5 MHz */
+  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;
+  HAL_SPI_Init(&hspi2);
+  __HAL_SPI_ENABLE(&hspi2);
+  return 0;
+}
+
+/* 512 byte'lık bir bloğu okur. 0: başarılı */
+static int sd_blok_oku(uint32_t blok, uint8_t *buf)
+{
+  uint32_t adres = sd_blok_adresli ? blok : blok * 512u;
+  uint8_t r1;
+  int sonuc = -1;
+
+  sd_sec();
+  r1 = sd_komut(17, adres, 0x01);
+  if (r1 == 0x00 && sd_veri_bekle(200))
+  {
+    for (int i = 0; i < 512; i++) buf[i] = sd_xfer(0xFF);
+    sd_xfer(0xFF); sd_xfer(0xFF);                    /* 2 byte CRC (kullanmıyoruz) */
+    sonuc = 0;
+  }
+  sd_birak();
+  return sonuc;
+}
+
+/* CSD'den kapasiteyi (blok sayısı) okur. 0: okunamadı */
+static uint32_t sd_blok_sayisi(void)
+{
+  uint8_t csd[16];
+  uint32_t sayi = 0;
+
+  sd_sec();
+  if (sd_komut(9, 0, 0x01) == 0x00 && sd_veri_bekle(200))
+  {
+    for (int i = 0; i < 16; i++) csd[i] = sd_xfer(0xFF);
+    sd_xfer(0xFF); sd_xfer(0xFF);
+    if ((csd[0] >> 6) == 1)                          /* CSD sürüm 2 (SDHC/SDXC) */
+    {
+      uint32_t c_size = ((uint32_t)(csd[7] & 0x3F) << 16) | ((uint32_t)csd[8] << 8) | csd[9];
+      sayi = (c_size + 1u) * 1024u;                  /* her birim 512 KB = 1024 blok */
+    }
+  }
+  sd_birak();
+  return sayi;
+}
+
+
 /* USER CODE END 0 */
 
 /**
@@ -463,6 +610,7 @@ int main(void)
   MX_TIM2_Init();
   MX_ADC1_Init();
   MX_ADC2_Init();
+  MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
   HAL_GPIO_WritePin(GPIOD, leds[0], GPIO_PIN_SET);
   HAL_Delay(10);
@@ -527,6 +675,33 @@ int main(void)
 
   uint8_t oncekiKesik = 0;
 
+
+
+  /* ---- SD kart: ilk konuşma ---- */
+  {
+    static uint8_t blok[512];
+    int rc = sd_baslat();
+    if (rc != 0)
+    {
+      printf("SD BASLATILAMADI (adim %d)\n", -rc);
+    }
+    else
+    {
+      uint32_t n = sd_blok_sayisi();
+      printf("SD kapasite: %lu blok = %lu MB\n", n, n / 2048u);
+      if (sd_blok_oku(0, blok) == 0)
+      {
+        printf("Blok 0 ilk 16 byte:");
+        for (int i = 0; i < 16; i++) printf(" %02X", blok[i]);
+        printf("\nBlok 0 imza (510-511): %02X %02X %s\n", blok[510], blok[511],
+               (blok[510] == 0x55 && blok[511] == 0xAA) ? "-> MBR bulundu, okuma DOGRU" : "");
+      }
+      else
+      {
+        printf("Blok 0 okunamadi\n");
+      }
+    }
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -875,6 +1050,44 @@ static void MX_SPI1_Init(void)
 }
 
 /**
+  * @brief SPI2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI2_Init(void)
+{
+
+  /* USER CODE BEGIN SPI2_Init 0 */
+
+  /* USER CODE END SPI2_Init 0 */
+
+  /* USER CODE BEGIN SPI2_Init 1 */
+
+  /* USER CODE END SPI2_Init 1 */
+  /* SPI2 parameter configuration*/
+  hspi2.Instance = SPI2;
+  hspi2.Init.Mode = SPI_MODE_MASTER;
+  hspi2.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi2.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi2.Init.NSS = SPI_NSS_SOFT;
+  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_128;
+  hspi2.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi2.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI2_Init 2 */
+
+  /* USER CODE END SPI2_Init 2 */
+
+}
+
+/**
   * @brief TIM2 Initialization Function
   * @param None
   * @retval None
@@ -1049,6 +1262,9 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(SD_CS_GPIO_Port, SD_CS_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOD, LD4_Pin|LD3_Pin|LD5_Pin|LD6_Pin
                           |Audio_RST_Pin, GPIO_PIN_RESET);
 
@@ -1115,10 +1331,10 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : LD4_Pin LD3_Pin LD5_Pin LD6_Pin
-                           Audio_RST_Pin */
-  GPIO_InitStruct.Pin = LD4_Pin|LD3_Pin|LD5_Pin|LD6_Pin
-                          |Audio_RST_Pin;
+  /*Configure GPIO pins : SD_CS_Pin LD4_Pin LD3_Pin LD5_Pin
+                           LD6_Pin Audio_RST_Pin */
+  GPIO_InitStruct.Pin = SD_CS_Pin|LD4_Pin|LD3_Pin|LD5_Pin
+                          |LD6_Pin|Audio_RST_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
