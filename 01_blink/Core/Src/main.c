@@ -24,6 +24,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "kk_blok.h"
+#include "kk_sdflash.h"
+#include "kkfs.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -492,10 +494,24 @@ static int sd_baslat(void)
   HAL_GPIO_WritePin(SD_CS_GPIO_Port, SD_CS_Pin, GPIO_PIN_SET);
   for (int i = 0; i < 10; i++) sd_xfer(0xFF);       /* 1) CS yüksekken 80 saat: uyan */
 
-  sd_sec();                                          /* 2) CMD0: sıfırlan, SPI moduna geç */
-  r1 = sd_komut(0, 0, 0x95);
-  sd_birak();
-  printf("SD CMD0  -> R1=0x%02X (beklenen 0x01)\n", r1);
+  /* 2) CMD0: sıfırlan, SPI moduna geç.
+   *    Kart, işlemci reset yediğinde yarım kalmış bir işlemin ortasında olabilir.
+   *    Bu yüzden 10 kez dene; başarısız her denemeden sonra kartı bol saatle "boşalt"
+   *    (yarım kalmış 512 byte + CRC'lik bir veri aktarımı varsa bitsin). */
+  int deneme = 0;
+  do
+  {
+    deneme++;
+    sd_sec();
+    r1 = sd_komut(0, 0, 0x95);
+    if (r1 != 0x01)
+    {
+      for (int i = 0; i < 520; i++) sd_xfer(0xFF);
+    }
+    sd_birak();
+    if (r1 != 0x01) HAL_Delay(2);
+  } while (r1 != 0x01 && deneme < 10);
+  printf("SD CMD0  -> R1=0x%02X, deneme %d (beklenen 0x01)\n", r1, deneme);
   if (r1 != 0x01) return -1;
 
   sd_sec();                                          /* 3) CMD8: sürüm 2 mi, 3,3 V uygun mu */
@@ -639,6 +655,32 @@ static int sd_kart_hazirla(void)
   sd_kart.yaz = sd_arayuz_yaz;
   sd_kart.ctx = NULL;          /* tek kart var, ek duruma gerek yok */
   return 0;
+}
+
+
+/* ===================== KKFS'nin karttaki yeri ve saat ===================== */
+#define KKFS_SD_SEKTOR        2048ul     /* KKFS alanı: 2048 sektör x 4 KB = 8 MB (= 16384 blok) */
+#define KKFS_SD_ALAN_SONDAN   32768ul    /* alan, kartın sonundan 32768 blok (16 MB) geride başlar */
+
+static kk_sdflash_t kkfs_sd;   /* SD kartı KKFS'ye "flash" gibi gösteren adaptör */
+static kkfs_t       fs;        /* KKFS'nin çalışma durumu */
+
+/* DS3231'i okuyup Unix zamanına (1970'ten beri geçen saniye) çevirir. 0: okunamadı.
+ * 2000-2099 yılları için doğrudur (bu aralıkta her 4 yılda bir artık yıl var). */
+static uint32_t rtc_unix(void)
+{
+  static const uint16_t ay_basi[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+  uint8_t t[7];
+  if (HAL_I2C_Mem_Read(&hi2c3, 0x68 << 1, 0x00, I2C_MEMADD_SIZE_8BIT, t, 7, 10) != HAL_OK) return 0;
+
+  uint32_t ss = bcd2bin(t[0] & 0x7F), dk = bcd2bin(t[1]), sa = bcd2bin(t[2] & 0x3F);
+  uint32_t gun = bcd2bin(t[4]), ay = bcd2bin(t[5] & 0x1F), yil = 2000u + bcd2bin(t[6]);
+  if (ay < 1 || ay > 12 || gun < 1 || gun > 31) return 0;
+
+  uint32_t gunler = (yil - 1970u) * 365u + (yil - 1969u) / 4u;  /* önceki yıllar + artık günler */
+  gunler += ay_basi[ay - 1] + (gun - 1u);                        /* bu yıl içinde geçen günler   */
+  if (ay > 2 && (yil % 4u) == 0) gunler++;                       /* bu yıl artıksa 29 Şubat       */
+  return gunler * 86400u + sa * 3600u + dk * 60u + ss;
 }
 
 
@@ -833,6 +875,81 @@ int main(void)
   {
     printf("Blok arayuzu hazirlanamadi (kart yok ya da baslatilamadi)\n");
   }
+
+
+
+
+
+  /* ---- KKFS gerçek SD kartta: mount (gerekirse format), kayıt ekle, hepsini geri oku ---- */
+  if (sd_kart.blok_sayisi > KKFS_SD_ALAN_SONDAN)
+  {
+    uint32_t bas_blok = sd_kart.blok_sayisi - KKFS_SD_ALAN_SONDAN;
+    int rc = kk_sdflash_baslat(&kkfs_sd, &sd_kart, bas_blok, KKFS_SD_SEKTOR);
+    printf("KKFS alani: blok %lu..%lu (%lu sektor), adaptor rc=%d\n",
+           bas_blok, bas_blok + KKFS_SD_SEKTOR * 8u - 1u, KKFS_SD_SEKTOR, rc);
+
+    /* 1) Mount: kartı tara, kaldığımız yeri bul */
+    uint32_t t0 = HAL_GetTick();
+    rc = kkfs_mount(&fs, &kkfs_sd.flash);
+    uint32_t mount_ms = HAL_GetTick() - t0;
+    if (rc == KK_ERR_CORRUPT)                       /* süper blok yok: kart ilk kez kullanılıyor */
+    {
+      printf("KKFS bulunamadi -> formatlaniyor\n");
+      rc = kkfs_format(&kkfs_sd.flash, rtc_unix());
+      if (rc == KK_OK) rc = kkfs_mount(&fs, &kkfs_sd.flash);
+    }
+    printf("KKFS mount: rc=%d, %lu ms, segment %lu, sonraki sira no %lu, atlanan yuva %lu\n",
+           rc, mount_ms, fs.segment_adedi, fs.sonraki_sira_no, fs.atlanan_yuva);
+
+    if (rc == KK_OK)
+    {
+      /* 2) Bu açılışta 10 kayıt ekle */
+      uint32_t ilk_sira = fs.sonraki_sira_no, en_uzun_us = 0, eklenen = 0;
+      for (int i = 0; i < 10; i++)
+      {
+        kk_kayit_t k;
+        memset(&k, 0, sizeof(k));
+        k.tip     = KK_TIP_ORNEK;
+        k.zaman_s = rtc_unix();
+        accel_read_xyz(&k.ax, &k.ay, &k.az);
+        k.mesafe_cm = 0xFFFF;
+        k.bayraklar = KK_BAYRAK_MESAFE_GECERSIZ;
+        k.isik    = isik_oku();
+
+        uint32_t c0 = DWT->CYCCNT;
+        rc = kkfs_ekle(&fs, &k);
+        uint32_t us = (DWT->CYCCNT - c0) / 168u;
+        if (rc != KK_OK) { printf("kkfs_ekle HATA rc=%d\n", rc); break; }
+        if (us > en_uzun_us) en_uzun_us = us;
+        eklenen++;
+      }
+      printf("Eklenen: %lu kayit (sira no %lu..%lu), en uzun ekleme %lu us\n",
+             eklenen, ilk_sira, fs.sonraki_sira_no - 1u, en_uzun_us);
+
+      /* 3) Karttaki TÜM kayıtları baştan sona oku; sıra numaraları boşluksuz artmalı */
+      kkfs_okuyucu_t o;
+      kk_kayit_t k;
+      uint32_t adet = 0, ilk = 0, son = 0, bosluk = 0;
+      t0 = HAL_GetTick();
+      rc = kkfs_okuyucu_ac(&fs, &o, 0, 0xFFFFFFFFu);
+      while (rc == KK_OK && (rc = kkfs_sonraki(&o, &k)) == KK_OK)
+      {
+        if (adet == 0) ilk = k.sira_no;
+        else if (k.sira_no != son + 1u) bosluk++;
+        son = k.sira_no;
+        adet++;
+      }
+      printf("Okunan: %lu kayit (sira no %lu..%lu), bosluk %lu, %lu ms, sonuc %s\n",
+             adet, ilk, son, bosluk, HAL_GetTick() - t0,
+             (rc == KKFS_BITTI && bosluk == 0 && adet == fs.sonraki_sira_no - ilk) ? "DOGRU" : "HATALI");
+      printf("Adaptor: %lu blok okundu, %lu blok yazildi, %lu yazma atlandi\n",
+             kkfs_sd.okunan_blok, kkfs_sd.yazilan_blok, kkfs_sd.atlanan_yazma);
+    }
+  }
+
+
+
+
   /* USER CODE END 2 */
 
   /* Infinite loop */

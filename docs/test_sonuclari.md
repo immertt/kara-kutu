@@ -20,6 +20,7 @@
 | T2c | 2026-11-15 | T1–T5 tekrarı, **farklı derleyici** (GCC 16.2, 64-bit, temiz kurulum) | **199 / 199**, sayılar T2b ile birebir aynı |
 | D8 | 2026-11-30 | microSD kartın SPI ile başlatılması ve ilk okuma (gerçek donanım) | 8 GB SDHC tanındı, ACMD41 3 ms, blok 0'da **55 AA** imzası doğru okundu |
 | D9 | 2026-11-30 | microSD blok yazma (CMD24) + geri okuma doğrulaması | **20 / 20** doğru; yazma süresi en az 857, ort. 861, en çok **875 µs** (aynı blok) |
+| D10 | 2026-11-30 | **KKFS ilk kez gerçek SD kartta** (format, mount, ekleme, geri okuma) | 3 açılışta 30 / 30 kayıt doğru, **boşluk 0**; kayıtlar **USB çıkarılıp takılınca korundu**; CMD0 kurtarma düzeltmesi çalıştı |
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
@@ -374,6 +375,54 @@ Erişim artık sürücüye doğrudan değil, KKFS'nin kullanacağı fonksiyon i�
 | Kart dışı okuma (blok = blok sayısı) reddedildi mi (`KK_ERR_ARG`) | **Evet** |
 | Kart dışı yazma (blok 0xFFFFFFFF) reddedildi mi (`KK_ERR_ARG`) | **Evet** |
 | Yazma testinin tekrarı (20 tur) | 20 / 20; en az **861**, ort. **865**, en çok **877 µs** (ilk çalıştırmayla ±%1) |
+
+---
+
+## D10 — KKFS gerçek SD kartta
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Kod** | `01_blink`, dal `h6-sd-surucu` — kkfs/src projeye bağlantılı klasör olarak eklendi (PC testleriyle aynı dosyalar) |
+| **KKFS alanı** | Blok 15.695.872 – 15.712.255 (kartın sonundan 16 MB geride, 2048 sektör × 4 KB = 8 MB) |
+| **Ham kayıt** | `docs/test_kayitlari/D10_kkfs_sd_2026-11-30.txt` |
+
+### 1. çalıştırma (boş kart)
+| Ölçüm | Sonuç |
+|---|---|
+| Mount | Süper blok yok → `KK_ERR_CORRUPT` → **format** → mount başarılı (0 segment) |
+| 10 kayıt ekleme (gerçek RTC, ivme, ışık verisi) | **10 / 10** başarılı, sıra no 1..10 |
+| En uzun tek ekleme | **19,5 ms** (yeni segment açılışı: 8 blok silme + başlık) |
+| Tüm kayıtları geri okuma | **10 kayıt, boşluk 0, DOĞRU** (37 ms) |
+| Adaptör istatistiği | 2.073 blok okundu, 28 blok yazıldı |
+
+### 2. çalıştırma (USB çıkarılıp takıldıktan sonra) — bulunan sorun
+`CMD0 -> R1=0x34` (beklenen 0x01): kart başlatılamadı. 0x34 geçerli bir R1 değil (aynı anda "geçersiz komut + adres hatası
++ silme sırası hatası"). Olası sebep: USB takılınca kart eski programı **kendi başına** çalıştırıp SD'ye yazdı; ardından
+debugger işlemciyi yeniden başlatırken pinler (CS, SCK) bir süre boşta kaldı ve kart yarım bir komutun ortasında kaldı.
+Düzeltme: CMD0 10 kez denenir, her başarısız denemeden sonra kart 520 byte'lık saatle "boşaltılır".
+
+### 3. ve 4. çalıştırma (CMD0 düzeltmesinden sonra)
+| | 3. çalıştırma (USB takılı kaldı) | 4. çalıştırma (USB çıkarılıp takıldı) |
+|---|---|---|
+| CMD0 | 0x01, **1. denemede** | 0x01, **2. denemede** (ilk deneme başarısız → boşaltma → kurtarıldı) |
+| Format gerekti mi | **Hayır** (mevcut KKFS bulundu) | **Hayır** |
+| Mount | 6.700 ms, 1 segment, sonraki sıra no 11 | 6.733 ms, 1 segment, sonraki sıra no 21 |
+| Eklenen | 10 kayıt (11..20), en uzun 4,27 ms | 10 kayıt (21..30), en uzun 4,26 ms |
+| Geri okunan | **20 kayıt (1..20), boşluk 0, DOĞRU** | **30 kayıt (1..30), boşluk 0, DOĞRU** |
+
+**Anlamı:**
+- 1. çalıştırmada yazılan 1..10 numaralı kayıtlar, arada USB çıkarılıp takılmasına (elektrik tamamen kesilmesine) rağmen
+  kartta kalmış ve sonraki açılışlarda okunmuştur. KKFS her açılışta kaldığı yeri doğru bulmuştur (11 → 21 → 31).
+- 4. çalıştırmada ilk CMD0'ın başarısız, ikincisinin başarılı olması düzeltmenin gerçekten gerekli olduğunu ve
+  işe yaradığını gösterir. Açıklama: USB takılınca program debugger'sız kendi başına çalışmaya başladı ve 6,7 s süren
+  mount'un (yalnızca okuma) ortasında debugger işlemciyi yeniden başlattı; kart yarım bir blok okumasının ortasında
+  kaldı. Boşaltma (520 byte saat) bu okumayı tamamladı. Bu yarıda kesilen açılışta hiç kayıt eklenmediği için
+  sıra numaraları 21'den devam etmiştir.
+
+**Bulunan performans sorunu:** Mount 6,7 s, tek kayıt ekleme ≈ 4,3 ms sürüyor. Sebep: `sd_blok_oku` 512 byte'ı
+byte byte (512 ayrı HAL çağrısı) okuyor, bir blok okuma ≈ 3,3 ms. Mount 2.047 başlık okuduğu için yavaş.
+Düzeltme: blok tek HAL çağrısıyla okunacak (bkz. D11).
 
 ---
 

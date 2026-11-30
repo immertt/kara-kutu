@@ -1,0 +1,60 @@
+D10 — KKFS gerçek SD kartta, ham SWV (ITM) konsol çıktısı
+Tarih: 2026-11-30, kart: Syrox 8 GB microSDHC, dal h6-sd-surucu
+
+=== 1. çalıştırma (boş kart, format yapıldı) ===
+SD CMD0  -> R1=0x01 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 1 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+SD kapasite: 15728640 blok = 7680 MB
+Blok 0 imza (510-511): 55 AA -> MBR bulundu, okuma DOGRU
+SD yazma testi (blok 15728632, 20 tur): 20 basarili, 0 hata
+Blok yazma suresi: en az 860 us, ortalama 864 us, en cok 875 us
+Blok arayuzu: 15728640 blok x 512 B, deneme blok 15728624 -> DOGRU (hata kodu 0)
+KKFS alani: blok 15695872..15712255 (2048 sektor), adaptor rc=0
+KKFS bulunamadi -> formatlaniyor
+KKFS mount: rc=0, 4 ms, segment 0, sonraki sira no 1, atlanan yuva 0
+Eklenen: 10 kayit (sira no 1..10), en uzun ekleme 19485 us
+Okunan: 10 kayit (sira no 1..10), bosluk 0, 37 ms, sonuc DOGRU
+Adaptor: 2073 blok okundu, 28 blok yazildi, 0 yazma atlandi
+5V hatti: 4346 mV / 4402 mV / 4344 mV / 4018 mV  (filtrelenen gecici dusus: 0)
+
+=== 2. çalıştırma (USB çıkarılıp takıldı, debug yeniden başlatıldı) ===
+SD CMD0  -> R1=0x34 (beklenen 0x01)
+SD BASLATILAMADI (adim 1)
+Blok arayuzu hazirlanamadi (kart yok ya da baslatilamadi)
+5V hatti: 4050 mV / 4114 mV / 4110 mV / 4070 mV / 4072 mV
+
+=== 3. çalıştırma (CMD0 düzeltmesi sonrası, USB takılı kaldı) ===
+SD CMD0  -> R1=0x01, deneme 1 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 3 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+SD kapasite: 15728640 blok = 7680 MB
+Blok 0 imza (510-511): 55 AA -> MBR bulundu, okuma DOGRU
+SD yazma testi (blok 15728632, 20 tur): 20 basarili, 0 hata
+Blok yazma suresi: en az 858 us, ortalama 863 us, en cok 873 us
+Blok arayuzu: 15728640 blok x 512 B, deneme blok 15728624 -> DOGRU (hata kodu 0)
+KKFS alani: blok 15695872..15712255 (2048 sektor), adaptor rc=0
+KKFS mount: rc=0, 6700 ms, segment 1, sonraki sira no 11, atlanan yuva 0
+Eklenen: 10 kayit (sira no 11..20), en uzun ekleme 4269 us
+Okunan: 20 kayit (sira no 1..20), bosluk 0, 69 ms, sonuc DOGRU
+Adaptor: 2090 blok okundu, 10 blok yazildi, 0 yazma atlandi
+5V hatti: 4270 mV  (filtrelenen gecici dusus: 11)
+
+=== 4. çalıştırma (USB çıkarılıp takıldı) ===
+SD CMD0  -> R1=0x01, deneme 2 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 3 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+SD kapasite: 15728640 blok = 7680 MB
+Blok 0 imza (510-511): 55 AA -> MBR bulundu, okuma DOGRU
+SD yazma testi (blok 15728632, 20 tur): 20 basarili, 0 hata
+Blok yazma suresi: en az 858 us, ortalama 860 us, en cok 862 us
+Blok arayuzu: 15728640 blok x 512 B, deneme blok 15728624 -> DOGRU (hata kodu 0)
+KKFS alani: blok 15695872..15712255 (2048 sektor), adaptor rc=0
+KKFS mount: rc=0, 6733 ms, segment 1, sonraki sira no 21, atlanan yuva 0
+Eklenen: 10 kayit (sira no 21..30), en uzun ekleme 4264 us
+Okunan: 30 kayit (sira no 1..30), bosluk 0, 102 ms, sonuc DOGRU
+Adaptor: 2110 blok okundu, 10 blok yazildi, 0 yazma atlandi
+5V hatti: 4288 mV  (filtrelenen gecici dusus: 0)
