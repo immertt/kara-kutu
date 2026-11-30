@@ -1,0 +1,24 @@
+D9 — microSD blok yazma testi, ham SWV (ITM) konsol çıktısı
+Tarih: 2026-11-30, kart: Syrox 8 GB microSDHC, modül HW-125, SPI2 10,5 MHz
+Kod: 01_blink, dal h6-sd-surucu
+
+(ilk satırın başı kopyalanırken kesilmiş) ...art basladi. Islemci hizi: 168000000 Hz
+Ivmeolcer WHO_AM_I = 0x3F
+I2C3 taramasi:
+  0x27 adresinde cihaz var
+  0x57 adresinde cihaz var
+  0x68 adresinde cihaz var
+RTC zamani gecerli, dokunulmadi
+SD CMD0  -> R1=0x01 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 1 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+SD kapasite: 15728640 blok = 7680 MB
+Blok 0 imza (510-511): 55 AA -> MBR bulundu, okuma DOGRU
+SD yazma testi (blok 15728632, 20 tur): 20 basarili, 0 hata
+Blok yazma suresi: en az 857 us, ortalama 861 us, en cok 875 us
+RTC: 2026-11-30 22:47:45
+Isik:  432 / 4095  ( 316 mV)
+5V hatti: 4134 mV  (filtrelenen gecici dusus: 1)
+Mesafe: menzil disi
+(... sensör satırları tekrar ediyor, kısaltıldı ...)

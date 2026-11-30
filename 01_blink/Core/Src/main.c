@@ -572,6 +572,41 @@ static uint32_t sd_blok_sayisi(void)
 }
 
 
+
+/* Kart yazmayı bitirene kadar bekler (meşgulken MISO 0x00 döner). 1: hazır, 0: zaman aşımı */
+static int sd_hazir_bekle(uint32_t ms)
+{
+  uint32_t t0 = HAL_GetTick();
+  while (HAL_GetTick() - t0 < ms)
+  {
+    if (sd_xfer(0xFF) == 0xFF) return 1;
+  }
+  return 0;
+}
+
+/* 512 byte'lık bir bloğu yazar. 0: başarılı */
+static int sd_blok_yaz(uint32_t blok, const uint8_t *buf)
+{
+  uint32_t adres = sd_blok_adresli ? blok : blok * 512u;
+  int sonuc = -1;
+
+  sd_sec();
+  if (sd_komut(24, adres, 0x01) == 0x00)
+  {
+    sd_xfer(0xFF);                                   /* 1 byte boşluk */
+    sd_xfer(0xFE);                                   /* veri başlangıç işareti */
+    HAL_SPI_Transmit(&hspi2, (uint8_t *)buf, 512, 50); /* 512 byte tek seferde (HAL taşma bayrağını kendisi temizler) */
+    sd_xfer(0xFF); sd_xfer(0xFF);                    /* 2 byte CRC (SPI modunda kontrol edilmiyor) */
+    uint8_t cevap = sd_xfer(0xFF) & 0x1F;            /* veri cevabı: 0x05 = kabul edildi */
+    if (cevap == 0x05 && sd_hazir_bekle(500))        /* kart iç flash'ına yazarken meşgul kalır */
+    {
+      sonuc = 0;
+    }
+  }
+  sd_birak();
+  return sonuc;
+}
+
 /* USER CODE END 0 */
 
 /**
@@ -677,7 +712,7 @@ int main(void)
 
 
 
-  /* ---- SD kart: ilk konuşma ---- */
+  /* ---- SD kart: başlatma, okuma ve yazma testi ---- */
   {
     static uint8_t blok[512];
     int rc = sd_baslat();
@@ -691,14 +726,46 @@ int main(void)
       printf("SD kapasite: %lu blok = %lu MB\n", n, n / 2048u);
       if (sd_blok_oku(0, blok) == 0)
       {
-        printf("Blok 0 ilk 16 byte:");
-        for (int i = 0; i < 16; i++) printf(" %02X", blok[i]);
-        printf("\nBlok 0 imza (510-511): %02X %02X %s\n", blok[510], blok[511],
+        printf("Blok 0 imza (510-511): %02X %02X %s\n", blok[510], blok[511],
                (blok[510] == 0x55 && blok[511] == 0xAA) ? "-> MBR bulundu, okuma DOGRU" : "");
       }
-      else
+
+      /* Yazma testi: kartın SONUNA yakın bir blokta (MBR ve dosya bölümü bozulmasın) */
+      if (n > 1000u)
       {
-        printf("Blok 0 okunamadi\n");
+        uint32_t test_blok = n - 8u;
+        uint32_t en_az = 0xFFFFFFFFu, en_cok = 0, toplam = 0, basarili = 0;
+        int hata = 0;
+
+        CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;     /* DWT döngü sayacı: µs ölçümü için */
+        DWT->CYCCNT = 0;
+        DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+        for (uint32_t tur = 0; tur < 20; tur++)
+        {
+          for (int i = 0; i < 512; i++) blok[i] = (uint8_t)(i * 7u + tur);   /* her turda farklı desen */
+
+          uint32_t c0 = DWT->CYCCNT;
+          if (sd_blok_yaz(test_blok, blok) != 0) { hata++; continue; }
+          uint32_t us = (DWT->CYCCNT - c0) / 168u;                           /* 168 döngü = 1 µs */
+          if (us < en_az) en_az = us;
+          if (us > en_cok) en_cok = us;
+          toplam += us;
+
+          memset(blok, 0, sizeof(blok));                                      /* geri oku ve karşılaştır */
+          if (sd_blok_oku(test_blok, blok) != 0) { hata++; continue; }
+          for (int i = 0; i < 512; i++)
+          {
+            if (blok[i] != (uint8_t)(i * 7u + tur)) { hata++; break; }
+          }
+          basarili++;
+        }
+        printf("SD yazma testi (blok %lu, 20 tur): %lu basarili, %d hata\n", test_blok, basarili, hata);
+        if (basarili > 0)
+        {
+          printf("Blok yazma suresi: en az %lu us, ortalama %lu us, en cok %lu us\n",
+                 en_az, toplam / basarili, en_cok);
+        }
       }
     }
   }

@@ -19,6 +19,7 @@
 | T5 | 2026-10-24 | Ring buffer + **tampon boyutu yeterliliği** (en kötü durum simülasyonu) | En yüksek doluluk **40 / 64**, **0 kayıp**; 199 / 199 |
 | T2c | 2026-11-15 | T1–T5 tekrarı, **farklı derleyici** (GCC 16.2, 64-bit, temiz kurulum) | **199 / 199**, sayılar T2b ile birebir aynı |
 | D8 | 2026-11-30 | microSD kartın SPI ile başlatılması ve ilk okuma (gerçek donanım) | 8 GB SDHC tanındı, ACMD41 3 ms, blok 0'da **55 AA** imzası doğru okundu |
+| D9 | 2026-11-30 | microSD blok yazma (CMD24) + geri okuma doğrulaması | **20 / 20** doğru; yazma süresi en az 857, ort. 861, en çok **875 µs** (aynı blok) |
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
@@ -333,6 +334,34 @@ derleyici ve mimaride sonuçların değişmesi beklenirdi.
 
 **Anlamı:** SD kartla SPI üzerinden doğru konuşulduğu, kartın SDHC olduğu (adaptörün blok adreslemesiyle uyumlu) ve bloğun
 bit bit doğru okunduğu kanıtlanmıştır. Modülün kartın ~4,2 V'luk "5V" hattından beslenmesi sorun yaratmamıştır.
+
+---
+
+## D9 — microSD blok yazma doğrulaması ve yazma süresi (gerçek donanım)
+
+| | |
+|---|---|
+| **Tarih** | 2026-11-30 |
+| **Kod** | `01_blink`, dal `h6-sd-surucu` — `sd_blok_yaz` (CMD24), `sd_hazir_bekle` |
+| **Donanım** | D8 ile aynı (SPI2 10,5 MHz) |
+| **Yöntem** | Kartın sonundan 8. blok (15.728.632; MBR ve dosya bölümünden uzak) 20 kez yazıldı. Her turda farklı desen (`i·7 + tur`), yazmadan hemen sonra geri okunup 512 byte tek tek karşılaştırıldı. Süre DWT döngü sayacıyla ölçüldü (168 döngü = 1 µs); ölçüm komut gönderiminden kartın meşguliyeti bitene kadar olan **tam** süreyi kapsar. |
+| **Ham kayıt** | `docs/test_kayitlari/D9_sd_yazma_2026-11-30.txt` |
+
+| Ölçüm | Sonuç |
+|---|---|
+| Başarılı yazma + doğru geri okuma | **20 / 20**, 0 hata |
+| Blok yazma süresi — en az | **857 µs** |
+| Blok yazma süresi — ortalama | **861 µs** |
+| Blok yazma süresi — en çok | **875 µs** |
+
+**Anlamı:** SD karta yazma doğru çalışmaktadır; yazılan veri bit bit geri okunmuştur. 512 byte'ın SPI'dan aktarımı tek
+başına ≈ 390 µs'dir (512 × 8 bit / 10,5 MHz); kalan ≈ 470 µs komut + kartın iç yazma (meşgul) süresidir.
+Karşılaştırma: dahili flash'ta bir sektör silme 1.123 ms sürüyordu (D1); SD'de bir blok yazma ≈ 0,86 ms.
+
+**Sınırı (dürüstçe):** 20 yazmanın hepsi **aynı bloğa** yapılmıştır. Kartın iç denetleyicisi aynı bloğa tekrar yazarken
+önbellek kullanıyor olabilir; farklı bloklara ardışık yazmada kart arada bir "çöp toplama" yapar ve tek bir yazma
+onlarca–yüzlerce ms sürebilir. **En kötü durum süresi** KKFS gerçek kartta çalıştırılırken çok sayıda farklı blok
+üzerinde yeniden ölçülecektir (ring buffer yeterliliği bu değere göre değerlendirilecek).
 
 ---
 
