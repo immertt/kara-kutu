@@ -23,6 +23,7 @@
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
 #include <string.h>
+#include "kk_blok.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -607,6 +608,40 @@ static int sd_blok_yaz(uint32_t blok, const uint8_t *buf)
   return sonuc;
 }
 
+
+/* ===================== SD kart -> KKFS blok arayüzü ===================== */
+/* KKFS SD kartı doğrudan tanımaz; yalnızca kk_blok_t arayüzündeki oku/yaz fonksiyonlarını çağırır.
+ * Bu iki küçük fonksiyon, arayüzün çağrısını bizim SD sürücümüze aktarır.
+ * Bilgisayardaki testlerde aynı arayüzün arkasında SD simülatörü (sd_sim.c) duruyordu. */
+
+static int sd_arayuz_oku(const kk_blok_t *b, uint32_t blok, void *buf)
+{
+  if (blok >= b->blok_sayisi) return KK_ERR_ARG;            /* kartın dışı: hiç deneme */
+  return (sd_blok_oku(blok, (uint8_t *)buf) == 0) ? KK_OK : KK_ERR_IO;
+}
+
+static int sd_arayuz_yaz(const kk_blok_t *b, uint32_t blok, const void *buf)
+{
+  if (blok >= b->blok_sayisi) return KK_ERR_ARG;
+  return (sd_blok_yaz(blok, (const uint8_t *)buf) == 0) ? KK_OK : KK_ERR_IO;
+}
+
+static kk_blok_t sd_kart;     /* KKFS'ye verilecek "SD kart" nesnesi */
+
+/* sd_baslat() başarılı olduktan sonra çağrılır. 0: hazır, -1: kapasite okunamadı */
+static int sd_kart_hazirla(void)
+{
+  uint32_t n = sd_blok_sayisi();
+  if (n == 0) return -1;
+  sd_kart.blok_boyutu = 512;
+  sd_kart.blok_sayisi = n;
+  sd_kart.oku = sd_arayuz_oku;
+  sd_kart.yaz = sd_arayuz_yaz;
+  sd_kart.ctx = NULL;          /* tek kart var, ek duruma gerek yok */
+  return 0;
+}
+
+
 /* USER CODE END 0 */
 
 /**
@@ -768,6 +803,35 @@ int main(void)
         }
       }
     }
+  }
+
+
+
+  /* ---- SD kart: KKFS blok arayüzü üzerinden deneme ---- */
+  if (sd_kart_hazirla() == 0)
+  {
+    static uint8_t yaz_buf[512], oku_buf[512];
+    uint32_t deneme_blok = sd_kart.blok_sayisi - 16u;      /* yazma testinden ayrı, yine kartın sonunda */
+    int hata = 0;
+
+    for (int i = 0; i < 512; i++) yaz_buf[i] = (uint8_t)(255 - i);
+
+    /* 1) Arayüzle yaz, arayüzle geri oku, karşılaştır */
+    if (sd_kart.yaz(&sd_kart, deneme_blok, yaz_buf) != KK_OK) hata |= 1;
+    if (sd_kart.oku(&sd_kart, deneme_blok, oku_buf) != KK_OK) hata |= 2;
+    if (memcmp(yaz_buf, oku_buf, 512) != 0)                   hata |= 4;
+
+    /* 2) Kartın dışına erişim reddedilmeli (karta komut bile gitmemeli) */
+    if (sd_kart.oku(&sd_kart, sd_kart.blok_sayisi, oku_buf) != KK_ERR_ARG) hata |= 8;
+    if (sd_kart.yaz(&sd_kart, 0xFFFFFFFFu, yaz_buf)        != KK_ERR_ARG) hata |= 16;
+
+    printf("Blok arayuzu: %lu blok x %lu B, deneme blok %lu -> %s (hata kodu %d)\n",
+           sd_kart.blok_sayisi, sd_kart.blok_boyutu, deneme_blok,
+           hata == 0 ? "DOGRU" : "HATALI", hata);
+  }
+  else
+  {
+    printf("Blok arayuzu hazirlanamadi (kart yok ya da baslatilamadi)\n");
   }
   /* USER CODE END 2 */
 

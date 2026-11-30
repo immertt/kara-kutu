@@ -22,3 +22,14 @@ Isik:  432 / 4095  ( 316 mV)
 5V hatti: 4134 mV  (filtrelenen gecici dusus: 1)
 Mesafe: menzil disi
 (... sensör satırları tekrar ediyor, kısaltıldı ...)
+
+--- İkinci çalıştırma (blok arayüzü eklendikten sonra) ---
+SD yazma testi (blok 15728632, 20 tur): 20 basarili, 0 hata
+Blok yazma suresi: en az 861 us, ortalama 865 us, en cok 877 us
+Blok arayuzu: 15728640 blok x 512 B, deneme blok 15728624 -> DOGRU (hata kodu 0)
+RTC: 2026-11-30 22:54:38
+5V hatti: 4002 mV  (filtrelenen gecici dusus: 21)
+5V hatti: 4044 mV  (filtrelenen gecici dusus: 21)
+5V hatti: 4048 mV  (filtrelenen gecici dusus: 21)
+5V hatti: 3884 mV  (filtrelenen gecici dusus: 21)
+5V hatti: 3922 mV  (filtrelenen gecici dusus: 21)

@@ -363,6 +363,18 @@ Karşılaştırma: dahili flash'ta bir sektör silme 1.123 ms sürüyordu (D1); 
 onlarca–yüzlerce ms sürebilir. **En kötü durum süresi** KKFS gerçek kartta çalıştırılırken çok sayıda farklı blok
 üzerinde yeniden ölçülecektir (ring buffer yeterliliği bu değere göre değerlendirilecek).
 
+### Ek: KKFS blok arayüzü üzerinden erişim (aynı gün, ikinci çalıştırma)
+
+SD sürücüsü KKFS'nin `kk_blok_t` arayüzüne bağlandı (`sd_arayuz_oku`, `sd_arayuz_yaz`, `sd_kart_hazirla`).
+Erişim artık sürücüye doğrudan değil, KKFS'nin kullanacağı fonksiyon işaretçileri üzerinden yapıldı.
+
+| Kontrol | Sonuç |
+|---|---|
+| Arayüzle yaz → arayüzle oku → karşılaştır (blok 15.728.624) | **Doğru** |
+| Kart dışı okuma (blok = blok sayısı) reddedildi mi (`KK_ERR_ARG`) | **Evet** |
+| Kart dışı yazma (blok 0xFFFFFFFF) reddedildi mi (`KK_ERR_ARG`) | **Evet** |
+| Yazma testinin tekrarı (20 tur) | 20 / 20; en az **861**, ort. **865**, en çok **877 µs** (ilk çalıştırmayla ±%1) |
+
 ---
 
 ## T11 — SD kart adaptörü ve SD kartın kesinti davranışı
