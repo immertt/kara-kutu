@@ -11,6 +11,10 @@
  *
  * GÜÇ KESİNTİSİ (tasarim.md §8): kesme kesintiyi doğruladığı anda örneklemeyi durdurur; ana döngü
  * tamponda bekleyenleri SD'ye yazar, bir "güç kaybı" sistem kaydı ekler ve SD'ye dokunmayı bırakır.
+ *
+ * VERİ DÖKÜMÜ: mavi butona basınca son DOKUM_SURE_S saniyenin kayıtları konsola "D," ile başlayan CSV
+  * satırları olarak yazılır. Kayıt sürerken yavaşça yapılır (DOKUM_ARALIK_MS'de bir satır): SWV hattı hızlı
+ * dökümde veri kaybediyor (D16). Her satır kaydın kendi CRC32'sini taşır; bilgisayar bozuk satırı ayırt eder.
  */
 #include <stdio.h>
 #include <string.h>
@@ -36,6 +40,10 @@ extern TIM_HandleTypeDef htim6;
 #define SISTEM_GUC_KAYBI      2u         /* elektrik kesildi (bu kayıttan sonra SD'ye yazılmaz) */
 #define SISTEM_GUC_GELDI      3u         /* kart kapanmadan elektrik geri geldi, kayıt devam ediyor */
 
+#define DOKUM_SURE_S          60u        /* butonla dökülecek süre: son 60 s (~600 kayıt) */
+#define DOKUM_PARCA           1u         /* her seferde yazılacak satır */
+#define DOKUM_ARALIK_MS       5u         /* iki parça arası: ~200 satır/s (~13 KB/s), SWV taşmasın (D16) */
+
 /* ---------------- Paylaşılan durum (kesme <-> ana döngü) ---------------- */
 static ringbuf_t rb;                          /* kesme koyar, ana döngü alır (kilitsiz, tasarim.md §5.1) */
 static volatile uint8_t  kayit_acik = 0;      /* 1: kesme kayıt üretir */
@@ -48,6 +56,10 @@ static volatile int16_t  sicaklik = 0;        /* 0,25 °C; ana döngü saniyede 
 /* Güç kesintisi: kesme işaretler, ana döngü işler */
 static volatile uint8_t  kesinti_var = 0;     /* 1: kesme kesintiyi doğruladı, ana döngü henüz işlemedi */
 static volatile uint32_t kesinti_cyc = 0;     /* doğrulandığı an (DWT), işlem süresini ölçmek için */
+
+
+/* Mavi buton (PA0): kesme titreşimi süzer, basılınca ana döngüye haber verir */
+static volatile uint8_t  dokum_istegi = 0;
 
 /* G6 ölçümü: iki TIM6 kesmesi arasındaki en uzun süre (DWT döngüsü; 168.000 = 1 ms) */
 static volatile uint32_t tik_onceki = 0;
@@ -62,6 +74,15 @@ static uint32_t ekle_adet = 0, ekle_hata = 0;
 static uint32_t ekle_en_az = 0xFFFFFFFFu, ekle_en_cok = 0;
 static uint64_t ekle_toplam = 0;
 static uint32_t ekle_dagilim[5];              /* <1 ms, 1-2 ms, 2-5 ms, 5-20 ms, >=20 ms */
+
+/* Veri dökümü: birkaç döngü turuna yayılır, durumu burada tutulur */
+static struct {
+  uint8_t        aktif;
+  kkfs_okuyucu_t o;                           /* KKFS okuyucusu (zaman aralığını ikili aramayla bulur) */
+  uint32_t       son_sira;                    /* döküm başladığında en son yazılmış kayıt: buraya kadar */
+  uint32_t       adet;
+  uint32_t       t0;
+} dokum;
 
 /* ======================= KESME TARAFI ======================= */
 
@@ -88,6 +109,22 @@ static void ornek_al(void)
   rb_koy(&rb, &k);                            /* doluysa atılır ve rb.kayip artar (sessizce kaybolmaz) */
 }
 
+/* Buton: 20 ms boyunca aynı kalırsa kabul et (mekanik titreşimi süzer); basma anında istek bırak */
+static void buton_tik_1ms(void)
+{
+  static uint8_t ham_onceki = 0, sabit = 0, ayni_ms = 0;
+  uint8_t ham = (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_0) == GPIO_PIN_SET);
+
+  if (ham != ham_onceki) { ham_onceki = ham; ayni_ms = 0; }
+  else if (ayni_ms < 20) ayni_ms++;
+
+  if (ayni_ms == 20 && ham != sabit)
+  {
+    sabit = ham;
+    if (sabit) dokum_istegi = 1;              /* basıldı (bırakma anı yok sayılır) */
+  }
+}
+
 /* TIM6: her 1 ms */
 static void tik_1ms(void)
 {
@@ -103,6 +140,7 @@ static void tik_1ms(void)
   }
   guc_izle_1ms();
   buzzer_tik_1ms();
+  buton_tik_1ms();
 
   if (kayit_acik && guc_durum() == GUC_KESIK)
   {
@@ -194,7 +232,7 @@ static int kkfs_ac(void)
 
 void uygulama_baslat(void)
 {
-  printf("\n=== Kara Kutu v0.3 (A2: guc kesintisi yonetimi) ===\n");
+  printf("\n=== Kara Kutu v0.4 (A4: butonla veri dokumu) ===\n");
 
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* DWT döngü sayacı: µs ölçümleri için */
   DWT->CYCCNT = 0;
@@ -211,7 +249,7 @@ void uygulama_baslat(void)
   if (rtc_sicaklik(&s) == 0) sicaklik = s;
 
   lcd_baslat();
-  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.3");
+  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.4");
   lcd_imlec(0, 1); lcd_yaz("SD aciliyor...");
   guc_baslat();
 
@@ -312,6 +350,50 @@ static void dagilim_goster(void)
          ekle_dagilim[0], ekle_dagilim[1], ekle_dagilim[2], ekle_dagilim[3], ekle_dagilim[4], ekle_hata);
 }
 
+/* ======================= VERİ DÖKÜMÜ ======================= */
+
+/* Son DOKUM_SURE_S saniyenin kayıtlarını dökmeye başlar */
+static void dokum_baslat(void)
+{
+  uint32_t simdi_s = zaman_s;
+  uint32_t bas_s = simdi_s > DOKUM_SURE_S ? simdi_s - DOKUM_SURE_S : 0;
+
+  if (kkfs_okuyucu_ac(&fs, &dokum.o, bas_s, 0xFFFFFFFFu) != KK_OK) return;
+  dokum.aktif    = 1;
+  dokum.son_sira = fs.sonraki_sira_no - 1u;   /* dökümü sırasında eklenenleri dökme: sonsuza uzamasın */
+  dokum.adet     = 0;
+  dokum.t0       = HAL_GetTick();
+  buzzer_cal(1500, 50);
+  printf("D,# DOKUM BASLADI: zaman %lu..%lu (son %u s), son sira %lu\n",
+         bas_s, simdi_s, DOKUM_SURE_S, dokum.son_sira);
+  printf("D,sira,tip,kod,zaman_s,zaman_ms,ax,ay,az,mesafe_cm,sicaklik_c4,isik,titresim,bayraklar,crc\n");
+}
+
+/* Bir parça (en çok DOKUM_PARCA satır) döker; bitince özet yazar */
+static void dokum_adim(void)
+{
+  kk_kayit_t k;
+
+  for (uint32_t i = 0; i < DOKUM_PARCA; i++)
+  {
+    int rc = kkfs_sonraki(&dokum.o, &k);
+    if (rc != KK_OK || k.sira_no > dokum.son_sira)
+    {
+      dokum.aktif = 0;
+      buzzer_cal(1500, 50);
+      printf("D,# DOKUM BITTI: %lu kayit, %lu ms, aralik basini bulmak icin %lu baslik okundu%s\n",
+             dokum.adet, HAL_GetTick() - dokum.t0, dokum.o.baslik_okuma,
+             (rc == KK_OK || rc == KKFS_BITTI) ? "" : " (OKUMA HATASI)");
+      return;
+    }
+    printf("D,%lu,%u,%u,%lu,%u,%d,%d,%d,%u,%d,%u,%u,%u,%08lX\n",
+           k.sira_no, k.tip, k.ayrilmis, k.zaman_s, k.zaman_ms, k.ax, k.ay, k.az,
+           k.mesafe_cm, k.sicaklik, k.isik, k.titresim, k.bayraklar, k.crc32);
+    dokum.adet++;
+  }
+}
+
+
 /* Kesinti doğrulandı: tamponu boşalt, güç kaybı kaydını yaz, SD'ye dokunmayı bırak.
  * Gerçek kesintide bunların hepsi kondansatördeki enerjiyle yapılmak zorunda: süre ölçülür (D4). */
 static void kesinti_isle(void)
@@ -319,6 +401,7 @@ static void kesinti_isle(void)
   uint32_t bekleyen = rb_doluluk(&rb);
   uint32_t ilk_sira = fs.sonraki_sira_no;
 
+  dokum.aktif = 0;                                      /* döküm varsa yarıda kesilir: SD artık yalnız kayda */
   tamponu_yaz();                                        /* 1) tamponda bekleyen kayıtlar SD'ye */
   int rc = sistem_kaydi_yaz(SISTEM_GUC_KAYBI, zaman_s); /* 2) "elektrik burada gitti" */
   uint32_t us = (DWT->CYCCNT - kesinti_cyc) / 168u;     /* doğrulamadan buraya kadar geçen süre */
@@ -348,7 +431,7 @@ static void guc_geri_geldi(void)
 
 void uygulama_dongu(void)
 {
-  static uint32_t son_sonar = 0, son_saniye = 0, son_dagilim = 0;
+  static uint32_t son_sonar = 0, son_saniye = 0, son_dagilim = 0, son_dokum = 0;
   uint32_t simdi = ms_sayac;
 
   /* Güç kesintisi EN ÖNCE: kesme işaretlediyse hemen işle (her ms enerji demek) */
@@ -363,6 +446,19 @@ void uygulama_dongu(void)
   }
 
   tamponu_yaz();
+
+
+  /* Veri dökümü: buton istediyse başlat; sürüyorsa bir parça daha (kayıt hiç aksamasın diye parça parça) */
+  if (dokum_istegi)
+  {
+    dokum_istegi = 0;
+    if (!dokum.aktif && kkfs_hazir && !kesik_mod) dokum_baslat();
+  }
+  if (dokum.aktif && simdi - son_dokum >= DOKUM_ARALIK_MS)
+  {
+    son_dokum = simdi;
+    dokum_adim();
+  }
 
   if (simdi - son_sonar >= 100u)
   {

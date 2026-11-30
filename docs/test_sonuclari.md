@@ -29,6 +29,8 @@
 | D13 | 2026-12-01 | Önbellekli adaptörle gerçek SD kartta mount / ekleme / okuma | Mount 81 → **27 ms** (tam tarama 2.994 ms, sonuç **aynı**); tüm kayıtları okuma 77 → **10 ms**; 70 / 70 kayıt doğru |
 | D14 | 2026-12-01 | **A1: 10 Hz sürekli kayıt** (kesme → ring buffer → KKFS), 95 s ölçüm | 950 kayıt, **kayıp 0**, tampon en çok **1 / 64**, tik en uzun **1.001 µs** (G6); ekleme ort. 1,16 ms, en çok 12,9 ms |
 | D15 | 2026-12-01 | **A2: güç kesintisi yönetimi** (algıla → tamponu boşalt → güç kaybı kaydı → bekle → devam), 3 kasıtlı kesinti | **3 / 3** algılandı, güç kaybı kaydı **3 / 3 yazıldı**, doğrulamadan sonra işlem **887–954 µs**; sıra numaraları boşluksuz |
+| D16 | 2026-12-01 | **A4: butonla veri dökümü** (KKFS zaman sorgusu gerçek kartta) + içerik denetimi | Kart 550 / 550 kaydı sırayla okudu, aralık başı **6 başlıkla** bulundu; sistem kayıtları ve sensör değerleri doğru. **Bulgu:** SWV hattı hızlı dökümde 13 yerde veri bozdu (83 kayıt) → döküm yavaşlatıldı + satıra CRC eklendi |
+| D16b | 2026-12-01 | Veri dökümü, yavaşlatılmış + **CRC32 doğrulamalı** (önlemin sınanması) | **551 / 551** satır sağlam, **0 bozuk, 0 eksik**, her kayıt kendi mührüyle doğrulandı; aralık başı 7 başlıkla bulundu |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -757,6 +759,64 @@ filtresi + ana döngünün o anda yapmakta olduğu iş (en kötü: bir segment a
 güncellemesi) + bekleyen kayıtlar + güç kaybı kaydının yeni segment açtırması (≈ 13 ms). Kaba üst sınır ≈ **30–40 ms**;
 kondansatörün bu süreyi sağlayıp sağlamadığı **D4**'te gerçek kesintiyle ölçülecektir. Bu testte kart USB'den
 beslenmeye devam ettiği için enerji yeterliliği **sınanmamıştır**; sınanan, algılama ve yazılımın davranışıdır.
+
+---
+
+## D16 — A4: butonla veri dökümü (ilk deneme) ve SWV hattı bulgusu
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-01 |
+| **Kod** | dal `h8-ana-uygulama` — `uygulama.c`: `buton_tik_1ms`, `dokum_baslat`, `dokum_adim` (her döngüde 10 satır) |
+| **Yöntem** | ~40 s kayıt → kasıtlı kesinti (bölücü kablosu 5 s çekildi) → ~20 s kayıt → mavi butona basıldı (son 60 s dökülür) |
+| **Araç** | `araclar/dokum_coz.py` (D satırlarını ayıklar, doğrular, CSV + grafik üretir) |
+| **Ham kayıt** | `docs/test_kayitlari/D16_dokum_ham.txt` (+ `.csv`, `.png`) |
+
+**Kart tarafı (doğru):**
+| Ölçüm | Sonuç |
+|---|---|
+| Dökülen aralık | sıra 7368 … 7917 = **550 kayıt**; kart "550 kayıt" bildirdi (tam ve sıralı okudu) |
+| Aralığın başını bulma (G8, zaman sorgusu) | **6 başlık** okundu (ikili arama), döküm 443 ms |
+| Döküm sırasında kayıt | kayıp 0, tampon en çok 1 / 64, tik en uzun 1.002 µs (döküm kaydı aksatmadı) |
+| Sistem kayıtları | 7599: **güç kaybı** (kod 2, `KESINTIDE` bayrağı), 00:50:11 · 7600: **güç geldi** (kod 3), 00:50:16 → aradaki 5 s'lik boşluk kesintiyle birebir |
+| İvme | durgunken X ≈ 56, Y ≈ 62, Z ≈ −1047 mg (≈ 1 g aşağı); son ~3 s'de kart elle oynatılınca değişim görüldü |
+| Sıcaklık | 26,00–26,25 °C (DS3231 çözünürlüğü 0,25 °C) |
+| Işık | 316–664 (ADC), ortamdaki değişimlerle tutarlı |
+| Mesafe | 465 örneğin 8'inde geçerli (diğerlerinde menzil dışı → `MESAFE_GECERSIZ` bayrağı doğru konmuş) |
+
+**Bulgu — SWV hattı (bilgisayar tarafı) veri kaybetti:** 550 satırdan 467'si sağlam geldi; **13 yerde** satırlar
+birbirine karışmış ya da kısalmış, toplam **83 kayıt** konsola ulaşmadı. Kartın saydığı 550 ve sıra aralığı tam
+olduğu için veri **kartta sağlamdır**; kayıp, 550 satırın 443 ms'de (≈ 135 KB/s) basılmasıyla ST-LINK/SWV hattının
+taşmasından kaynaklanır.
+**Önlem:** (1) Döküm yavaşlatıldı: 5 ms'de bir satır (≈ 200 satır/s, ≈ 13 KB/s). (2) Her satıra kaydın kendi CRC32'si
+eklendi; `dokum_coz.py` 32 byte'lık kaydı yeniden kurup CRC'yi hesaplar, tutmayan satırı **bozuk** sayar (C kodundaki
+CRC ile birebir aynı sonuç verdiği ve tek bir rakam değişikliğini yakaladığı denendi). Doğrulama D16b'de.
+
+---
+
+## D16b — Veri dökümü: yavaşlatılmış ve CRC32 doğrulamalı
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-01 |
+| **Kod** | D16 + `DOKUM_ARALIK_MS = 5` (5 ms'de bir satır), satır sonunda kaydın CRC32'si |
+| **Yöntem** | D16 ile aynı: ~40 s kayıt → kasıtlı kesinti (≈ 6 s) → ~20 s → buton |
+| **Ham kayıt** | `docs/test_kayitlari/D16b_dokum_ham.txt` (+ `.csv`, `.png`) |
+
+| Ölçüm | D16 (hızlı, CRC'siz) | **D16b** |
+|---|---|---|
+| Dökülen kayıt (kartın sayımı) | 550 | 551 (sıra 8468 … 9018) |
+| Bilgisayara sağlam ulaşan | 467 (13 bozuk satır, 83 eksik) | **551 — 0 bozuk, 0 eksik** |
+| Doğrulama | yalnızca biçim | **CRC32: her satır kaydın kendi mührüyle doğrulandı** |
+| Döküm süresi | 443 ms | 2.824 ms |
+| Aralık başını bulma (G8) | 6 başlık | 7 başlık |
+| Döküm sırasında kayıt | kayıp 0, tik en uzun 1.002 µs | kayıp 0, tik en uzun **1.000 µs** |
+
+İçerik: 8781 **güç kaybı** (`KESINTIDE`) 00:59:03 → 8782 **güç geldi** 00:59:09 (konsoldaki "GUC KESINTISI … sira 8781"
+satırıyla aynı); bu çalıştırmada sensörün önünde bir cisim olduğu için mesafe 549 örneğin **532'sinde** geçerli.
+
+**Sonuç:** Butonla döküm + bilgisayar aracı, kartın kaydettiği verinin **eksiksiz ve doğrulanmış** biçimde dışarı alınmasını
+sağlar. Raporun grafikleri bu yolla üretilecektir (`araclar/dokum_coz.py`).
 
 ---
 
