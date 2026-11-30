@@ -25,6 +25,7 @@
 | T11 | 2026-11-30 | **SD adaptörü + 3 yırtılma modeliyle 10.000'er kesinti** | Atomik ve önek: **0 ihlal**; çöp (en kötü): kayıp var ama **bozuk kayıt kabulü 0**; 239 / 239 |
 | T12 | 2026-11-30 | **Hızlı mount (ikili arama)** + tüm testlerin ve 10.000 kesinti testlerinin tekrarı (K6 eklendi) | 2047 segmentte en çok **14 başlık** (önce 2047); K6 = 0 (4 kesinti testinde de); **254 / 254** |
 | D12 | 2026-11-30 | Hızlı mount gerçek SD kartta (aynı açılışta eski yöntemle karşılaştırmalı) | Mount **3.050 → 81 ms** (≈ 38 kat), 2.047 → **13 başlık**; sonuç tam taramayla **aynı**; 50 / 50 kayıt doğru |
+| T13 | 2026-12-01 | SD adaptörüne **tek bloklu önbellek** + önbellek tutarlılık testleri, tüm testlerin tekrarı | Karttan okuma 2.281 → **189** blok (1000 kayıt); kesinti testlerinin sonuçları **birebir aynı**; **275 / 275** |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -615,6 +616,42 @@ uygulamada `kkfs_mount_dogrusal` kullanılabilir.
 **Yorum:** 81 ms'nin ≈ 20 ms'si başlık aramasıdır (13 × ≈ 1,5 ms). Kalanı, aktif segmentteki kayıt yuvalarının tek tek
 okunmasıdır (40 kayıt + 1 boş yuva = 41 okuma). Adaptör 32 byte'lık her kayıt için 512 byte'lık bloğun tamamını karttan
 yeniden okuduğundan, segment dolarken bu kısım ≈ 190 ms'ye kadar çıkabilir. Sonraki adım: adaptöre blok önbelleği.
+
+---
+
+## T13 — SD adaptörüne tek bloklu önbellek
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-01 |
+| **Kod** | dal `h7-hizli-mount` — `kk_sdflash.c` (`blok_getir`, `onbellek_blok`, `kk_sdflash_onbellek_bosalt`) |
+| **Ham kayıt** | `docs/test_kayitlari/T13_sd_onbellek_2026-12-01.txt` |
+
+**Neden:** D12'de mount'un 81 ms'sinin ≈ 60 ms'si aktif segmentteki 32 byte'lık kayıtların tek tek okunmasıydı; adaptör
+her biri için 512 byte'lık bloğun tamamını karttan yeniden okuyordu (bir blokta 16 kayıt var).
+
+**Yöntem:** Adaptörün zaten var olan 512 byte'lık tamponu, hangi bloğun kopyası olduğunu tutan `onbellek_blok` ile
+önbelleğe çevrildi. **Kural:** tampon yalnızca kartla birebir aynı olduğu kesin anlarda geçerlidir. Okuma/silme başlamadan,
+yazmada ise tampon değiştirildiği an geçersiz yapılır; işlem başarıyla bitince yeniden geçerli olur. Kesinti ya da
+hata durumunda önbellek geçersiz kalır ve sonraki okuma karttan yapılır.
+
+| Test | Sonuç |
+|---|---|
+| 1.000 kayıt yaz + yeniden mount + hepsini oku (SD adaptör testi) | Karttan okunan blok **2.281 → 189** (2.092 istek önbellekten) |
+| Önbellek testi: aynı bloktan iki okuma | Karta **1** kez gidildi |
+| Önbellek testi: silme + yazma sonrası | Adaptörün verdiği içerik kartla **aynı** |
+| Önbellek testi: yazma sırasında kesinti (çöp modeli) | Kesikken okuma `KK_ERR_POWER`; elektrik gelince **kartın gerçek (bozuk) içeriği** okundu, yazılamamış veri değil |
+| Önbellek testi: silme 3. blokta kesildi | 8 bloğun hepsi kartla **aynı** okundu |
+| Önbellek testi: kart adaptör dışından değiştirildi | Önbellek eski içeriği verdi (beklenen); `kk_sdflash_onbellek_bosalt` sonrası yeni içerik |
+| 10.000 kesinti testleri (flash + SD atomik/önek/çöp) | Onaylanan kayıt sayıları ve tüm ihlal sayıları önbellekten **önceki çalıştırmayla birebir aynı** (K1–K6 = 0; çöpte K2 = 8.762) |
+| Toplam | **275 / 275** |
+
+**Testin testi (mutasyon) ve dürüst bir bulgu:** Kuralın en kritik satırı (yazmadan önce önbelleği geçersiz yapmak)
+bilerek silindi. Önbellek testi bunu **yakaladı** (3 kontrol kaldı: kesintiden sonra yazılamamış veri gerçekmiş gibi
+okundu). 10.000 kesinti testleri ise **yakalamadı**: kesintiden sonra KKFS her zaman önce süper bloğu (blok 0) okuduğu
+için bayat kopya hemen önbellekten atılıyor. Yani bu hata bugünkü KKFS'de zarar vermezdi, ama bu durum bir rastlantıdır;
+bu kuralı koruyan, önbellek birim testidir. Gerçek cihazda ise kesintide RAM zaten silindiği için önbellek açılışta
+boştur (`kk_sdflash_baslat`).
 
 ---
 

@@ -928,9 +928,75 @@ static void test_sdflash(void)
         adet = t_oku_say(&fs, 5600, 5609, &ilk, &son, &kesintisiz, NULL);
         KONTROL(adet == 10 && ilk == 601 && son == 610);
     }
-    printf("  1000 kayit: %lu blok okundu, %lu blok yazildi (kayit basina ~%lu yazma)\n",
-           (unsigned long)a.okunan_blok, (unsigned long)a.yazilan_blok,
+    printf("  1000 kayit: %lu blok okundu (+%lu onbellekten), %lu blok yazildi (kayit basina ~%lu yazma)\n",
+           (unsigned long)a.okunan_blok, (unsigned long)a.onbellek_isabet, (unsigned long)a.yazilan_blok,
            (unsigned long)((a.yazilan_blok + 500u) / 1000u));
+    sd_sim_yok_et(&sd);
+}
+
+/* SD ADAPTÖRÜNÜN ÖNBELLEĞİ: aynı blok yeniden okunurken karta gidilmemeli, ama önbellek hiçbir durumda
+ * kartta olmayan (bayat ya da yazılamamış) veri VERMEMELİ. Çöp modeli kullanılır: yarıda kalan yazma
+ * bloğu tamamen bozar, böylece önbellekteki veri ile kart kesinlikle farklı olur. */
+static void test_sdflash_onbellek(void)
+{
+    static sd_sim_t sd;
+    static kk_sdflash_t a;
+    const kk_flash_t *f = &a.flash;
+    uint8_t b, ham[SD_SIM_BLOK], v[SD_SIM_BLOK];
+    uint32_t okuma_once;
+    int hepsi_ok;
+
+    printf("[SD adaptoru: onbellek]\n");
+    sd_sim_olustur(&sd, 200, SD_YIRTIK_COP, 61);
+    KONTROL(kk_sdflash_baslat(&a, &sd.blok, 8, 16) == KK_OK);     /* KKFS adresi 0 = karttaki blok 8 */
+    KONTROL(a.onbellek_blok == KK_SDFLASH_ONBELLEK_YOK);
+
+    /* 1) Aynı bloktan iki okuma: karta yalnızca bir kez gidilir */
+    okuma_once = sd.okunan_blok;
+    KONTROL(f->read(f, 100, &b, 1) == KK_OK);
+    KONTROL(f->read(f, 200, &b, 1) == KK_OK);
+    KONTROL(sd.okunan_blok == okuma_once + 1 && a.onbellek_isabet == 1);
+
+    /* 2) Silme + yazmadan sonra adaptörün verdiği içerik kartla aynı */
+    KONTROL(f->erase(f, 1) == KK_OK);
+    b = 0x5A; KONTROL(f->prog(f, 4096 + 7, &b, 1) == KK_OK);
+    KONTROL(f->read(f, 4096, v, SD_SIM_BLOK) == KK_OK);
+    sd.blok.oku(&sd.blok, 8 + 8, ham);
+    KONTROL(memcmp(v, ham, SD_SIM_BLOK) == 0 && v[7] == 0x5A);
+
+    /* 3) Yazma sırasında elektrik gider: tampon yazılamayan veriyi tutuyor, kartta çöp var.
+     *    Elektrik yokken okuma başarısız olmalı; elektrik gelince okuma kartın GERÇEK içeriğini vermeli. */
+    sd_sim_kes(&sd, 0);
+    b = 0x00; KONTROL(f->prog(f, 4096 + 7, &b, 1) == KK_ERR_POWER);
+    KONTROL(a.onbellek_blok == KK_SDFLASH_ONBELLEK_YOK);
+    KONTROL(f->read(f, 4096, v, 1) == KK_ERR_POWER);
+    sd_sim_elektrik_ver(&sd);
+    KONTROL(f->read(f, 4096, v, SD_SIM_BLOK) == KK_OK);
+    sd.blok.oku(&sd.blok, 8 + 8, ham);
+    KONTROL(memcmp(v, ham, SD_SIM_BLOK) == 0);
+
+    /* 4) Silme 3. blokta yarıda kalır: sektörün 8 bloğunun hepsi kartla aynı okunmalı */
+    sd_sim_kes(&sd, 2);
+    KONTROL(f->erase(f, 2) == KK_ERR_POWER);
+    KONTROL(a.onbellek_blok == KK_SDFLASH_ONBELLEK_YOK);
+    sd_sim_elektrik_ver(&sd);
+    hepsi_ok = 1;
+    for (uint32_t i = 0; i < 8; i++) {
+        if (f->read(f, 2 * 4096 + i * SD_SIM_BLOK, v, SD_SIM_BLOK) != KK_OK) hepsi_ok = 0;
+        sd.blok.oku(&sd.blok, 8 + 16 + i, ham);
+        if (memcmp(v, ham, SD_SIM_BLOK) != 0) hepsi_ok = 0;
+    }
+    KONTROL(hepsi_ok);
+
+    /* 5) Kart adaptörün dışından değiştirilirse önbellek bunu bilemez (beklenen); boşaltınca görülür */
+    KONTROL(f->erase(f, 0) == KK_OK);
+    KONTROL(f->read(f, 0, &b, 1) == KK_OK && b == 0xFF);          /* blok 0 önbellekte değil: karttan okundu */
+    memset(ham, 0x33, sizeof(ham));
+    sd.blok.yaz(&sd.blok, 8, ham);                                  /* adaptörün haberi olmadan */
+    KONTROL(f->read(f, 0, &b, 1) == KK_OK && b == 0xFF);          /* önbellekten: eski içerik */
+    kk_sdflash_onbellek_bosalt(&a);
+    KONTROL(f->read(f, 0, &b, 1) == KK_OK && b == 0x33);          /* boşaltınca kartın yeni içeriği */
+
     sd_sim_yok_et(&sd);
 }
 
@@ -1183,6 +1249,7 @@ int main(void)
     test_tampon_boyutu();
     test_rastgele_kesinti(10000u, 2026u);
     test_sdflash();
+    test_sdflash_onbellek();
     test_sd_kesinti(10000u, 2026u);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
