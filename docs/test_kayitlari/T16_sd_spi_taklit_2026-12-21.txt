@@ -1,0 +1,15 @@
+SD CMD0  -> R1=0x01, deneme 1 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 1 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+baslat 0, blok sayisi 10240
+temiz hat: yazma 200/200, okuma 200/200, dogru 200
+SD yazma (cevap/beklenen) hatasi: blok 2, 0x000B / 0x0005
+SD okuma CRC (gelen/hesap) hatasi: blok 4, 0xAA29 / 0xDE60
+SD okuma CRC (gelen/hesap) hatasi: blok 5, 0x3BFF / 0xCE20
+SD yazma (cevap/beklenen) hatasi: blok 7, 0x000B / 0x0005
+SD okuma CRC (gelen/hesap) hatasi: blok 9, 0x7868 / 0xF207
+SD yazma (cevap/beklenen) hatasi: blok 14, 0x000B / 0x0005
+SD yazma (cevap/beklenen) hatasi: blok 14, 0x001F / 0x0005
+SD yazma (cevap/beklenen) hatasi: blok 15, 0x000B / 0x0005
+gurultulu hat (5000 yaz+oku): kart 775 paketi reddetti, bildirilen hata yaz 21 oku 14, SESSIZ BOZULMA 0

@@ -9,7 +9,8 @@ Yaptıkları:
   2. Satırda CRC sütunu varsa: 32 byte'lık kaydı yeniden kurup KKFS'nin CRC32'sini hesaplar; tutmayan satır
      BOZUK sayılır (SWV hattında karışmış). CRC yoksa (eski döküm) yalnızca alan sayısı ve değer aralığı denetlenir.
   3. Sıra numarası boşluklarını, sistem kayıtlarını (açılış / güç kaybı / güç geldi) raporlar.
-  4. <ad>.csv (yalnızca sağlam satırlar) ve <ad>.png (ivme, ışık, sıcaklık; kesintiler işaretli) üretir.
+  4. Olay pencerelerini (OLAY_ICINDE bayraklı 100 Hz ivme) ayrıca denetler ve <ad>_olay.png çizer.
+  5. <ad>.csv (yalnızca sağlam satırlar) ve <ad>.png (ivme, ışık, sıcaklık; kesintiler işaretli) üretir.
 """
 import argparse
 import os
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 ALANLAR = ["sira", "tip", "kod", "zaman_s", "zaman_ms", "ax", "ay", "az",
            "mesafe_cm", "sicaklik_c4", "isik", "titresim", "bayraklar"]
 TIP_ORNEK, TIP_OLAY, TIP_SISTEM = 0xA1, 0xA2, 0xA3
-SISTEM_ADI = {1: "acilis", 2: "guc kaybi", 3: "guc geldi"}
+SISTEM_ADI = {1: "acilis", 2: "guc kaybi", 3: "guc geldi", 4: "SD geldi"}
 BAYRAK_ADI = {1: "OLAY_ICINDE", 2: "MESAFE_GECERSIZ", 4: "RTC_GECERSIZ", 8: "KESINTIDE"}
 TR = timezone.utc   # RTC yerel saatte (Türkiye) kurulu ve rtc_unix() saat alanlarını dönüştürmeden çevirir:
                     # zaman_s "yerel saati UTC gibi" tutar, bu yüzden çevirirken saat dilimi EKLENMEZ
@@ -64,6 +65,35 @@ def satir_coz(satir: str):
     if r["tip"] not in (TIP_ORNEK, TIP_OLAY, TIP_SISTEM):
         return None, "tip gecersiz"
     return r, "CRC_YOK"
+
+
+def an(r):
+    return r["zaman_s"] + r["zaman_ms"] / 1000
+
+
+def olaylari_bul(kayitlar):
+    """OLAY_ICINDE bayraklı kayıtları pencerelere ayırır (arada > 1 s boşluk = yeni pencere)."""
+    gruplar = []
+    for r in kayitlar:                                    # sıra numarasına göre dizili
+        if r["bayraklar"] & 1:
+            if not gruplar or an(r) - an(gruplar[-1][-1]) > 1 or an(r) < an(gruplar[-1][-1]):
+                gruplar.append([])
+            gruplar[-1].append(r)
+    return gruplar
+
+
+def olay_ozeti(o):
+    tetik = [r for r in o if r["tip"] == TIP_OLAY]
+    aralik = [round((an(b) - an(a)) * 1000) for a, b in zip(o, o[1:])]
+    if not tetik:
+        return "%d ornek, TETIK KAYDI YOK (dokum araliginin disinda kalmis olabilir)" % len(o)
+    t = an(tetik[0])
+    zirve = max(max(abs(r[k]) for k in ("ax", "ay", "az")) for r in o) * 0.06
+    return ("%d ornek, %d tetik (ilki sira %d, %s) | tetikten once %.2f s, sonra %.2f s | "
+            "ornek araligi %d..%d ms | en buyuk |ivme| %.0f mg%s"
+            % (len(o), len(tetik), tetik[0]["sira"], datetime.fromtimestamp(t, TR).strftime("%H:%M:%S.%f")[:-3],
+               t - an(o[0]), an(o[-1]) - t, min(aralik), max(aralik), zirve,
+               " (KIRPILMIS: +-2 g siniri)" if zirve > 1950 else ""))
 
 
 def main():
@@ -111,7 +141,10 @@ def main():
             t = datetime.fromtimestamp(r["zaman_s"], TR).strftime("%Y-%m-%d %H:%M:%S")
             bay = [ad for b, ad in BAYRAK_ADI.items() if r["bayraklar"] & b]
             print("  SISTEM kaydi: sira %d, %s, %s %s" % (r["sira"], t, SISTEM_ADI.get(r["kod"], r["kod"]), bay))
-    ornek = [r for r in kayitlar if r["tip"] == TIP_ORNEK]
+    ornek = [r for r in kayitlar if r["tip"] == TIP_ORNEK and not r["bayraklar"] & 1]    # 10 Hz akış
+    olaylar = olaylari_bul(kayitlar)
+    for i, o in enumerate(olaylar, 1):
+        print("  OLAY %d: %s" % (i, olay_ozeti(o)))
     if ornek:
         sic = [r["sicaklik_c4"] / 4 for r in ornek]
         print("  ornek kayit: %d | sicaklik %.2f..%.2f C | isik %d..%d | mesafe gecerli %d / %d"
@@ -168,6 +201,12 @@ def main():
                 e.axvline(x, color="red" if r["kod"] == 2 else "green", ls="--", lw=1)
             ax[0].text(x, ax[0].get_ylim()[1], " " + SISTEM_ADI.get(r["kod"], "?"), fontsize=8,
                        color="red" if r["kod"] == 2 else "green", va="top")
+    for o in olaylar:
+        for r in o:
+            if r["tip"] == TIP_OLAY:
+                for e in ax:
+                    e.axvline(an(r) - t0, color="darkorange", ls=":", lw=1.2)
+                ax[0].text(an(r) - t0, ax[0].get_ylim()[0], " olay", fontsize=8, color="darkorange", va="bottom")
     for e in ax:
         e.grid(alpha=0.3)
     fig.suptitle("Kara kutu dokumu: sira %d..%d (%d saglam kayit, %d eksik)" % (ilk, son, len(kayitlar), eksik))
@@ -175,6 +214,24 @@ def main():
     png_yol = os.path.join(klasor, ad + ".png")
     fig.savefig(png_yol, dpi=120)
     print("  Grafik:", png_yol)
+
+    cizilecek = [o for o in olaylar if any(r["tip"] == TIP_OLAY for r in o)][:4]
+    if cizilecek:
+        fig, eks = plt.subplots(len(cizilecek), 1, figsize=(10, 3.2 * len(cizilecek)), squeeze=False)
+        for o, e in zip(cizilecek, eks[:, 0]):
+            t = an([r for r in o if r["tip"] == TIP_OLAY][0])
+            for alan, renk in (("ax", "#1f6fb4"), ("ay", "#2a9d55"), ("az", "#c0392b")):
+                e.plot([an(r) - t for r in o], [r[alan] * 0.06 for r in o], lw=1, color=renk, label=alan[1].upper())
+            e.axvline(0, color="darkorange", ls=":", lw=1.2)
+            e.set_ylabel("ivme (mg)")
+            e.set_title("Tetik: " + datetime.fromtimestamp(t, TR).strftime("%Y-%m-%d %H:%M:%S"), fontsize=9)
+            e.grid(alpha=0.3)
+        eks[0, 0].legend(loc="upper left", ncol=3, fontsize=8)
+        eks[-1, 0].set_xlabel("tetige gore zaman (s)")
+        fig.tight_layout()
+        olay_yol = os.path.join(klasor, ad + "_olay.png")
+        fig.savefig(olay_yol, dpi=120)
+        print("  Olay grafigi:", olay_yol)
 
 
 if __name__ == "__main__":

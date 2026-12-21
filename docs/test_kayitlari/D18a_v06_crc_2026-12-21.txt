@@ -1,0 +1,18 @@
+D18a - v0.6 kartta ilk deneme, SWV ciktisindan kisaltilmis (tekrar eden bloklar atlandi)
+Tarih: 2026-12-21
+
+=== Kara Kutu v0.6 (SD hatasindan kurtarma) ===
+SD CMD0  -> R1=0x01, deneme 1 (beklenen 0x01)
+SD CMD8  -> R1=0x01, yanki=01 AA (beklenen 01 AA)
+SD ACMD41-> R1=0x00, 1 ms (beklenen 0x00)
+SD CMD58 -> OCR=C0FF8000, SDHC/SDXC (blok adresli)
+KKFS mount: rc=-2, 2 ms, tam tarama, segment 0, sonraki sira no 0, atlanan yuva 0
+(ayni blok saniyede bir, 1-16. saniyelerde degismeden)
+[   16 s] kayit 0 (son sira 0) | tampon en cok 0/64, kayip 0 | tik en uzun 1001 us | 5V 4144 mV
+SD CMD0  -> R1=0xFF, deneme 10 (beklenen 0x01)      <- MISO kablosu cekildi (4 deneme)
+SD BASLATILAMADI (adim 1)
+[   20 s] kayit 0 ...
+SD CMD0  -> R1=0x01, deneme 1 (beklenen 0x01)       <- kablo takildi
+SD ACMD41-> R1=0x00, 3 ms (beklenen 0x00)
+KKFS mount: rc=-2, 2 ms, tam tarama ...
+(53. saniyeye kadar ayni) ; butona basildi: "Dokum yapilamiyor: SD kart hazir degil"

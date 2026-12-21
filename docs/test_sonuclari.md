@@ -31,6 +31,12 @@
 | D15 | 2026-12-01 | **A2: güç kesintisi yönetimi** (algıla → tamponu boşalt → güç kaybı kaydı → bekle → devam), 3 kasıtlı kesinti | **3 / 3** algılandı, güç kaybı kaydı **3 / 3 yazıldı**, doğrulamadan sonra işlem **887–954 µs**; sıra numaraları boşluksuz |
 | D16 | 2026-12-01 | **A4: butonla veri dökümü** (KKFS zaman sorgusu gerçek kartta) + içerik denetimi | Kart 550 / 550 kaydı sırayla okudu, aralık başı **6 başlıkla** bulundu; sistem kayıtları ve sensör değerleri doğru. **Bulgu:** SWV hattı hızlı dökümde 13 yerde veri bozdu (83 kayıt) → döküm yavaşlatıldı + satıra CRC eklendi |
 | D16b | 2026-12-01 | Veri dökümü, yavaşlatılmış + **CRC32 doğrulamalı** (önlemin sınanması) | **551 / 551** satır sağlam, **0 bozuk, 0 eksik**, her kayıt kendi mührüyle doğrulandı; aralık başı 7 başlıkla bulundu |
+| T14 | 2026-12-21 | **Olay algılama + ön-tetik tamponu** (PC) ve tüm testlerin tekrarı | Pencere tam 200 + 200 örnek; durgun gürültü ve elle eğme tetiklemiyor; 7 / 7 mutasyon yakalandı; kesinti testleri değişmedi; **300 / 300** |
+| D17 | 2026-12-21 | **A3: olay kaydı gerçek kartta** (masaya vurma) | 1. olay: **400 / 400 örnek**, 1.991 ms, ezilen 0, dokunulmayan 16 s'de yanlış tetik yok. **Bulgu:** 2. vuruşta SD kart hata verdi ve kayıt kalıcı durdu → kurtarma eklendi (T15) |
+| T15 | 2026-12-21 | **SD hatasından kurtarma** (PC): kart düşer, yeniden bağlanır, yarım kayıttan devam | 9.678 hatada 120.000 / 120.000 kayıt **tam ve tek** (kayıp yok, tekrar yok); mutasyon yakalandı; toplam **312 / 312** |
+| D18a | 2026-12-21 | v0.6'nın kartta ilk denemesi | **Başarısız:** kart başladı ama her okuma reddedildi (53 s, 0 kayıt). Sebep v0.6'daki CRC16 denetiminin eksikliği (CMD59 yok) → T16 |
+| T16 | 2026-12-21 | **SD sürücüsü SPI düzeyinde kart taklidiyle** (PC), CMD59 + CRC7 + CRC16 iki yönde | Eski sürücü hatayı yeniden üretti (okuma 0 / 200), yeni sürücü **200 / 200**; gürültülü hatta 5.000 yaz + oku'da **sessiz bozulma 596 → 0** |
+| D18 | 2026-12-21 | **A3 + SD kurtarma gerçek kartta** (v0.6.1): 3 olay, SD hattı ~10 s koparıldı, döküm | 3 / 3 olay kaydedildi (1.074 örnek, hepsi 10 ms aralıklı, tekrar yok); SD kendiliğinden kurtarıldı; döküm **1.577 / 1.577 CRC doğru, sıra boşluğu 0**; kayıp yalnızca tamponu aşan 37 örnek |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -817,6 +823,137 @@ satırıyla aynı); bu çalıştırmada sensörün önünde bir cisim olduğu i�
 
 **Sonuç:** Butonla döküm + bilgisayar aracı, kartın kaydettiği verinin **eksiksiz ve doğrulanmış** biçimde dışarı alınmasını
 sağlar. Raporun grafikleri bu yolla üretilecektir (`araclar/dokum_coz.py`).
+
+---
+
+## T14 — Olay algılama ve ön-tetik tamponu (PC)
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-21 |
+| **Kod** | dal `h8-ana-uygulama` — `kkfs/src/olay.c`, `kkfs/include/olay.h`; test: `test_olay` |
+| **Ham kayıt** | `docs/test_kayitlari/T14_olay_2026-12-21.txt` |
+
+**Olay tanımı:** bir eksende ivme, son ~80 ms'nin yürüyen ortalamasından **500 mg**'dan fazla saparsa. Eşik ölçümden
+seçildi: D16b'de kart durgunken art arda iki 10 Hz örnek arasındaki fark ortanca 2 mg, en çok 13 mg; kart elle
+eğilirken 100 ms'de en çok 286 mg. Yavaş eğmede ortalama ivmeyi takip ettiği için fark eşiğin altında kalır.
+
+| Senaryo | Sonuç |
+|---|---|
+| Durgun + ±100 mg gürültü, 100 s | 0 tetik |
+| 1 s içinde 1 g eğme | 0 tetik |
+| 600 mg'lik tek örneklik darbe, 3 eksen × 2 yön | Her birinde 1 tetik; pencere tam 400 örnek, tetik doğru yerde |
+| 480 mg / 520 mg | tetiklemez / tetikler |
+| 10 s sürekli sarsıntı | 5 olay, 1.200 örnek, tekrar ve boşluk yok |
+| Ana döngü 2 s takılırsa / 4 s takılırsa | 0 kayıp / kayıp **sayılır**, bozuk örnek verilmez |
+| Güç kesintisinde iptal | Kalan örnek sayısı doğru, sonra yeni olay başlayabiliyor |
+
+**Mutasyon:** 7 bilinçli hatanın (eksi yön, çift yazma koruması, ezilme denetimi, ısınma, pencere boyu, ortalama
+güncelleme, olay sürerken yeni tetik) **7'si de** yakalandı. 10.000 kesinti testlerinin sayıları T13 ile birebir aynıdır.
+
+**Sınırlar:** İvmeölçer ±2 g'ye ayarlıdır, daha sert darbelerin tepesi kırpılır. 100 Hz örnekleme, 10 ms'den kısa
+darbelerin tepesini kaçırabilir. Eşik masa üstü ölçümlerine göre seçilmiştir; başka bir ortamda yeniden ayarlanmalıdır.
+
+---
+
+## D17 — A3: olay kaydı gerçek kartta ve bulunan zayıflık
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-21 |
+| **Kod** | dal `h8-ana-uygulama`, uygulama v0.5 |
+| **Yöntem** | Kart açıldı, bir süre dokunulmadı, sonra kartın yanına vuruldu; ~12 s sonra ikinci kez vuruldu |
+| **Ham kayıt** | `docs/test_kayitlari/D17_olay_2026-12-21.txt` (konsol çıktısından kısaltılmış) |
+
+| Ölçüm | Sonuç |
+|---|---|
+| İlk vuruştan önceki ~16 s | Yanlış tetik yok |
+| Olay #1 | Algılandı; **400 örnek yazıldı**, 1.991 ms sürdü, ezilen 0 |
+| Olay yazılırken 10 Hz akış | kayıp 0, ring buffer en çok 1 / 64, tik en uzun 1.000 µs |
+| Olay #2 | 22 kayıt sonra **SD yazma hatası (rc = −2)**, hemen ardından 5V kesintisi doğrulandı; ikisi de vuruşla aynı anda |
+
+**Bulgu:** Vuruş SD kartın bağlantısını ya da beslemesini bir an kopardı. Kart düzeldiği halde (5V hattı 3,85 V'un üstüne
+döndü) v0.5 kaydı **bir daha başlatmadı**; 44 saniye boyunca hiçbir şey yazılmadı ve buton dökümü sessizce reddedildi.
+Bir kara kutu için bu, tam ihtiyaç anında susmak demektir. İki vuruş arasında 5V okuması 4,33–4,36 V iken ikinci vuruştan
+sonra 3,84–4,44 V arasında dalgalandı; bu, breadboard'da temas değiştiğini düşündürür (kesin yeri ölçülmedi).
+
+**Düzeltme (v0.6):** (1) Hatada örnekleme durmaz, kayıtlar RAM'de bekler; kart saniyede bir yeniden başlatılıp KKFS bağlanır
+ve yarım kalan kayıttan devam edilir (T15). (2) Karttan okunan her blok SD'nin **CRC16**'sı ile denetlenir. (3) KKFS
+bulunamazsa kart artık **kendiliğinden formatlanmaz** (gevşek kablo dolu kartı boş gösterebilirdi); mavi buton gerekir.
+(4) Kısa kesintide süren olay iptal edilmez, elektrik dönünce RAM'den yazılır.
+
+---
+
+## T15 — SD hatasından kurtarma (PC)
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-21 |
+| **Kod** | test: `test_sd_kurtarma`; karar kuralı `uygulama.c` `sd_kurtar` ile aynı |
+
+Kart yazma sırasında düşer; adaptör ve KKFS sıfırdan bağlanır. Hata anındaki kayıt karta ulaşmış da olabilir, ulaşmamış da:
+mount sonrası sıra numarası ilerlediyse kayıt karttadır, ilerlemediyse yeniden yazılır.
+
+| Model | SD hatası | Kayıt kartta bulundu | Yeniden yazıldı | Sonuç |
+|---|---|---|---|---|
+| Atomik | 4.838 | 2.345 | 2.493 | 60.000 / 60.000 tam ve tek |
+| Önek | 4.840 | 2.245 | 2.595 | 60.000 / 60.000 tam ve tek |
+
+**Mutasyon:** "her zaman yeniden yaz" hatası yakalandı (çift kayıt oluştu). **Sınır:** çöp modelinde (yarım kalan blok tamamen
+bozulur) aynı bloktaki eski kayıtlar kaybolabilir (bkz. T11). Kart ~6 saniyeden uzun yok olursa ring buffer dolar; atılan
+kayıtlar sayılır. CRC16 işlevi bilinen iki değerle doğrulandı (512 × 0xFF → 0x7FA1, "123456789" → 0x31C3).
+
+---
+
+## D18a ve T16 — CRC denetimi: başarısız deneme, teşhis ve düzeltme
+
+**D18a (kart, v0.6):** CMD0, CMD8, ACMD41 ve CMD58 her seferinde doğru cevap verdi, ama `KKFS mount` 53 saniye boyunca her
+denemede 2 ms içinde rc = −2 döndü. Hiç kayıt yazılmadı, karttaki veriye dokunulmadı. MISO kablosu ~4 s çekilince
+`CMD0 = 0xFF` görüldü, takılınca kart yeniden başlatılabildi (yeniden bağlanmanın ilk yarısı çalıştı).
+Ham kayıt: `docs/test_kayitlari/D18a_v06_crc_2026-12-21.txt`.
+
+**Teşhis:** v0.6 karttan gelen CRC16'yı denetlemeye başlamıştı. SPI modunda CRC, CMD59 ile açılmadıkça kapalıdır ve kartın
+o alana koyduğu değer tanımsızdır; sürücü sağlam veriyi bozuk sanıp reddediyordu.
+
+**T16 (PC, `test_sd/test.bat`):** SD kartın SPI davranışı byte düzeyinde taklit edildi (CMD59 yoksa CRC alanı rastgele).
+
+| | v0.6 sürücüsü | v0.6.1 sürücüsü |
+|---|---|---|
+| Temiz hat, 200 yaz + oku | okuma **0 / 200** (D18a'daki belirti) | **200 / 200**, içerik doğru |
+| Gürültülü hat (her yönde ~4.000 byte'ta 1 bit bozulur), 5.000 yaz + oku | **596 sessiz bozulma** | **0 sessiz bozulma**; bildirilen hata: yazma 21, okuma 14 |
+
+**Düzeltme (v0.6.1):** CMD59 ile denetim açılır; bütün komutlar doğru CRC7, yazılan bloklar doğru CRC16 taşır (kart bozuk
+geleni kendisi reddeder); yolda bozulan blok en çok 3 kez denenir; CMD59'u desteklemeyen kartta denetimsiz çalışılır.
+**Sınır:** taklit, standardın ilgili bölümünü modeller; gerçek kartta doğrulama D18'dedir.
+
+---
+
+## D18 — Olay kaydı ve SD kurtarma gerçek kartta
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-21 |
+| **Kod** | dal `h8-ana-uygulama`, uygulama v0.6.1 |
+| **Yöntem** | ~10 s dokunmadan → elle eğme → vurma → MISO kablosu çekildi (~10 s) ve takıldı → vurma → buton dökümü |
+| **Ham kayıt** | `docs/test_kayitlari/D18_olay_ham.txt` (+ `.csv`, `.png`, `_olay.png`) |
+
+| Ölçüm | Sonuç |
+|---|---|
+| Dokunulmayan süre ve elle eğme (X/Y'de ~450 mg'a varan değişim) | **Yanlış tetik yok** |
+| Olay #1 | 400 örnek: tetikten önce 2,00 s, tetikten itibaren 1,99 s |
+| Olay #2 ve #3 (aralarında 2,74 s) | 400 + 274 örnek; #3'ün penceresi #2'nin bittiği yerden başladı, **tekrar ve boşluk yok** |
+| 100 Hz örnekleme | 1.074 olay örneğinin hepsi tam **10 ms** aralıklı |
+| SD hattı koptuğunda | Hata yakalandı, örnekleme RAM'e sürdü; kablo takılınca kart yeniden başlatıldı, yarım kalan kayıt (12504) yeniden yazıldı |
+| Kopukluk boyunca kayıp | Kart 10,1 s yoktu; 64 kayıt tamponda bekleyip yazıldı, tamponu aşan **37 kayıt kayboldu** ve sayıldı. Dökümdeki boşluk da tam 37 örnek (640,073 → 643,873) |
+| Döküm | **1.577 / 1.577 satır CRC32 doğru**, sıra numaralarında boşluk yok |
+| Tik en uzun | 1.000 µs (SD yokken ve olay yazılırken de) |
+
+**Beklenmeyen olay:** Denemenin 51. saniyesinde kart yeniden başladı. Sıra numaraları kesintisiz sürdü (13415 → açılış
+kaydı 13416). Sebebi çıktıdan belirlenemiyor.
+
+**Sınırlar:** SD ~6,4 s'den uzun yok olursa en yeni kayıtlar tampona sığmaz. İvmeölçer ±2 g ile sınırlıdır (bu denemede
+en büyük değer 1.342 mg, kırpılma yok). Kartın RTC'si bilgisayar saatinden yaklaşık yarım saat geridir; aralıklar doğru,
+mutlak saat kaymıştır.
 
 ---
 

@@ -1,0 +1,23 @@
+D17 - A3: olay kaydi gercek kartta, SWV ciktisindan kisaltilmis (acilis, olaylar ve hata cevresi)
+Tarih: 2026-12-21, dal h8-ana-uygulama, uygulama v0.5
+
+=== Kara Kutu v0.5 (A3: olay kaydi) ===
+KKFS mount: rc=0, 27 ms, ikili arama, segment 88, sonraki sira no 11095, atlanan yuva 0
+Acilis kaydi yazildi: sira no 11095
+[   16 s] kayit 159 (son sira 11254) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 984/1181/12545 | tik en uzun 1000 us | 5V 4210 mV
+*** OLAY #1 algilandi
+[   17 s] kayit 309 (son sira 11404) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 924/1174/12545 | tik en uzun 1000 us | 5V 4354 mV
+[   18 s] kayit 495 (son sira 11590) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1172/12997 | tik en uzun 1000 us | 5V 4364 mV
+*** OLAY bitti: 400 ornek yazildi, 1991 ms surdu, ezilen 0
+[   19 s] kayit 589 (son sira 11684) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1165/12997 | tik en uzun 1000 us | 5V 4356 mV
+[   29 s] kayit 689 (son sira 11784) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1174/12997 | tik en uzun 1000 us | 5V 4360 mV
+*** OLAY #2 algilandi
+!!! kkfs_ekle HATA rc=-2 -> kayit durduruldu
+!!! GUC KESINTISI (t = 29493 ms): tamponda 0 kayit vardi, yazildi; guc kaybi kaydi YAZILAMADI (sira 11807..11806); dogrulamadan bu yana 3 us
+Guc geri geldi (3868 mV): kayit kapali, guc geldi kaydi yazilamadi
+Ekleme suresi dagilimi: <1ms 434 | 1-2ms 225 | 2-5ms 46 | 5-20ms 6 | >=20ms 0 | hata 1
+[   30 s] kayit 711 (son sira 0) | tampon en cok 1/64, kayip 0 | ekleme us en az/ort/en cok 798/1170/12997 | tik en uzun 1000 us | 5V 3858 mV
+[   43 s] kayit 711 (son sira 0) | ... | 5V 3850 mV
+[   64 s] kayit 711 (son sira 0) | ... | 5V 4438 mV
+[   73 s] kayit 711 (son sira 0) | ... | 5V 3846 mV
+Not: mavi butona basildi, bip sesi gelmedi (kart hazir olmadigi icin dokum reddedildi).

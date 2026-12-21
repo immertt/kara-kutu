@@ -5,12 +5,14 @@
  * numarasıyla birlikte ekrana yazılır. Program sonunda kaç iddianın tuttuğunu özetler.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "kk_flash.h"
 #include "kk_crc32.h"
 #include "kk_kayit.h"
 #include "kkfs.h"
 #include "ringbuf.h"
+#include "olay.h"
 #include "flash_sim.h"
 #include "kk_sdflash.h"
 #include "sd_sim.h"
@@ -1213,44 +1215,236 @@ static t_ihlal_t t_sd_kesinti(sd_yirtik_t model, const char *ad, uint32_t tur_sa
     return sonuc;
 }
 
-static void test_sd_kesinti(uint32_t tur_sayisi, uint32_t tohum)
+/* ------------------------------------------------------------------ */
+/* OLAY ALGILAMA ve ÖN-TETİK TAMPONU (T14)
+ * Örneğin numarası zaman alanlarında taşınır: hangi örneğin geldiği böyle denetlenir. */
+static int t_olay_koy(olay_t *o, uint32_t n, int16_t ax, int16_t ay, int16_t az)
+{
+    olay_ornek_t s;
+    s.ax = ax; s.ay = ay; s.az = az;
+    s.zaman_s = n; s.zaman_ms = (uint16_t)(n % 1000u);
+    return olay_ornek_koy(o, &s);
+}
+
+static void test_olay(void)
+{
+    static olay_t o;
+    olay_ornek_t s;
+    int tetik_mi, tetik, hepsi_ok;
+    uint32_t n, adet, ilk, son, rng = 5;
+
+    printf("[Olay algilama (T14)]\n");
+
+    /* 1) Durgun kart + gürültü (+-100 mg), 100 s: hiç tetik yok */
+    olay_baslat(&o);
+    tetik = 0;
+    for (n = 0; n < 10000u; n++) {
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        tetik += t_olay_koy(&o, n, (int16_t)(rng % 3333u) - 1666, 1000, -17450);
+    }
+    KONTROL(tetik == 0 && !olay_al(&o, &s, &tetik_mi));
+
+    /* 2) Elle eğme: 1 s içinde 0 -> 1 g (yavaş değişim) tetiklememeli */
+    olay_baslat(&o);
+    tetik = 0;
+    for (n = 0; n < 300u; n++) {
+        int32_t x = n < 100u ? 0 : n < 200u ? (int32_t)(n - 100u) * 167 : 16700;
+        tetik += t_olay_koy(&o, n, (int16_t)x, 0, (int16_t)(-16700 + x));
+    }
+    KONTROL(tetik == 0);
+
+    /* 3) Isınma: ilk 0,5 s'de darbe tetiklemez */
+    olay_baslat(&o);
+    for (n = 0; n < 20u; n++) t_olay_koy(&o, n, 0, 0, -16700);
+    KONTROL(t_olay_koy(&o, 20, 20000, 0, -16700) == 0);
+
+    /* 4) Darbe (1000. örnek, tek örneklik): pencere tam 800..1199, tetik 1000, sıra bozulmaz.
+     *    Her eksende ve her iki yönde. */
+    for (int eksen = 0; eksen < 6; eksen++) {
+        int16_t v[3] = { 0, 0, 0 };
+        int tetik_dogru = 0;
+        v[eksen / 2] = (eksen & 1) ? -10000 : 10000;               /* 600 mg */
+        olay_baslat(&o);
+        adet = 0; ilk = 0; son = 0; hepsi_ok = 1; tetik = 0;
+        for (n = 0; n < 2000u; n++) {
+            tetik += n == 1000u ? t_olay_koy(&o, n, v[0], v[1], v[2]) : t_olay_koy(&o, n, 0, 0, 0);
+            while (olay_al(&o, &s, &tetik_mi)) {
+                if (adet == 0) ilk = s.zaman_s;
+                else if (s.zaman_s != son + 1u) hepsi_ok = 0;
+                son = s.zaman_s;
+                adet++;
+                if (tetik_mi) tetik_dogru = (s.zaman_s == 1000u);
+            }
+        }
+        KONTROL(tetik == 1 && adet == 400 && ilk == 800 && son == 1199 && hepsi_ok && tetik_dogru);
+        KONTROL(!o.aktif && o.ezilen == 0);
+    }
+
+    /* 5) Eşiğin hemen altı (480 mg) tetiklemez, hemen üstü (520 mg) tetikler */
+    olay_baslat(&o);
+    for (n = 0; n < 100u; n++) t_olay_koy(&o, n, 0, 0, 0);
+    KONTROL(t_olay_koy(&o, 100, 8000, 0, 0) == 0);
+    for (n = 101; n < 200u; n++) t_olay_koy(&o, n, 0, 0, 0);
+    KONTROL(t_olay_koy(&o, 200, 8667, 0, 0) == 1);
+
+    /* 6) Erken darbe: tetikten önce 200 örnek yoksa olan kadarı alınır */
+    olay_baslat(&o);
+    adet = 0;
+    for (n = 0; n < 500u; n++) {
+        t_olay_koy(&o, n, n == 60u ? 15000 : 0, 0, 0);
+        while (olay_al(&o, &s, &tetik_mi)) adet++;
+    }
+    KONTROL(adet == 60 + 200);
+
+    /* 7) 10 s süren sarsıntı: art arda olaylar; hiçbir örnek iki kez yazılmaz, arada boşluk kalmaz */
+    olay_baslat(&o);
+    adet = 0; son = 0; ilk = 0; hepsi_ok = 1;
+    for (n = 0; n < 3000u; n++) {
+        int sars = n >= 1000u && n < 2000u;
+        t_olay_koy(&o, n, sars ? ((n & 1u) ? 15000 : -15000) : 0, 0, 0);
+        while (olay_al(&o, &s, &tetik_mi)) {
+            if (adet == 0) ilk = s.zaman_s;
+            else if (s.zaman_s != son + 1u) hepsi_ok = 0;
+            son = s.zaman_s;
+            adet++;
+        }
+    }
+    KONTROL(hepsi_ok && ilk == 800 && son >= 1999 && o.olay_adedi >= 5 && o.ezilen == 0);
+    printf("  10 s surekli sarsinti: %lu olay, %lu ornek, tekrar/bosluk yok\n",
+           (unsigned long)o.olay_adedi, (unsigned long)adet);
+
+    /* 8) Ana döngü tetikten sonra 2 s takılırsa hiçbir örnek kaybolmamalı; 4 s takılırsa kayıp
+     *    SAYILMALI ve bozuk / eski-yeni karışık örnek verilmemeli */
+    for (int uzun = 0; uzun <= 1; uzun++) {
+        uint32_t takil = uzun ? 400u : 200u;
+        olay_baslat(&o);
+        adet = 0; son = 0; hepsi_ok = 1;
+        for (n = 0; n < 3000u; n++) {
+            t_olay_koy(&o, n, n == 1000u ? 15000 : 0, 0, 0);
+            if (n >= 1000u && n < 1000u + takil) continue;
+            while (olay_al(&o, &s, &tetik_mi)) {
+                if (s.zaman_s < 800u || s.zaman_s > 1199u || (adet > 0 && s.zaman_s != son + 1u)) hepsi_ok = 0;
+                son = s.zaman_s;
+                adet++;
+            }
+        }
+        KONTROL(hepsi_ok && adet + o.ezilen == 400u);
+        KONTROL(uzun ? o.ezilen > 0 : o.ezilen == 0);
+    }
+
+    /* 9) İptal (güç kesintisi): kalan sayılır, sonra yeni olay başlayabilir */
+    olay_baslat(&o);
+    for (n = 0; n <= 1000u; n++) t_olay_koy(&o, n, n == 1000u ? 15000 : 0, 0, 0);
+    for (int i = 0; i < 50; i++) olay_al(&o, &s, &tetik_mi);
+    KONTROL(olay_iptal(&o) == 151u && !o.aktif && olay_iptal(&o) == 0);
+    for (n = 1001; n < 1500u; n++) t_olay_koy(&o, n, 0, 0, 0);
+    KONTROL(t_olay_koy(&o, 1500, 15000, 0, 0) == 1);
+}
+
+/* Atomik ve önek modelleri: hiçbir ihlal olmamalı */
+static void test_sd_atomik(uint32_t tur_sayisi, uint32_t tohum)
 {
     uint32_t yirtik;
-    t_ihlal_t cop;
-
-    /* Atomik ve önek modelleri: hiçbir ihlal olmamalı */
     t_ihlalsiz_olmali(t_sd_kesinti(SD_YIRTIK_ATOMIK, "atomik", tur_sayisi, tohum, &yirtik));
     KONTROL(yirtik == tur_sayisi);
-    t_ihlalsiz_olmali(t_sd_kesinti(SD_YIRTIK_ONEK, "onek", tur_sayisi, tohum, &yirtik));
+}
 
-    /* Çöp modeli: SD kartın yarım bloğu tamamen bozduğu en kötü durum.
-     * Bu bir gereksinim testi değil, ÖLÇÜMDÜR: sistemin bu varsayıma ne kadar bağımlı olduğunu gösterir. */
-    cop = t_sd_kesinti(SD_YIRTIK_COP, "cop - olcum", tur_sayisi, tohum, &yirtik);
+static void test_sd_onek(uint32_t tur_sayisi, uint32_t tohum)
+{
+    uint32_t yirtik;
+    t_ihlalsiz_olmali(t_sd_kesinti(SD_YIRTIK_ONEK, "onek", tur_sayisi, tohum, &yirtik));
+}
+
+/* Çöp modeli: SD kartın yarım bloğu tamamen bozduğu en kötü durum.
+ * Bu bir gereksinim testi değil, ÖLÇÜMDÜR: sistemin bu varsayıma ne kadar bağımlı olduğunu gösterir. */
+static void test_sd_cop(uint32_t tur_sayisi, uint32_t tohum)
+{
+    uint32_t yirtik;
+    t_ihlal_t cop = t_sd_kesinti(SD_YIRTIK_COP, "cop - olcum", tur_sayisi, tohum, &yirtik);
     printf("  (cop modeli bir gereksinim degil, olcumdur: K2=%u kesintide onaylanmis veri kaybi)\n", cop.k2);
     KONTROL(cop.k3 == 0);                             /* çöp modelinde bile bozuk kayıt kabul edilmez */
     KONTROL(cop.k6 == 0);                             /* hızlı mount en kötü durumda bile tam taramayla aynı */
 }
 
 /* ------------------------------------------------------------------ */
-int main(void)
+/* ------------------------------------------------------------------ */
+/* SD HATASINDAN KURTARMA (T15): yazma sırasında kart düşer (elektriği / teması gider), yeniden başlatılır,
+ * KKFS yeniden bağlanır. Hata anındaki kayıt ne kaybolmalı ne de iki kez yazılmalı.
+ * Karar kuralı uygulama.c'dekiyle aynıdır (sd_kurtar): mount sonrası sıra no ilerlediyse kayıt karttadır. */
+static void test_sd_kurtarma(sd_yirtik_t model, const char *ad)
 {
+    static sd_sim_t sd;
+    static kk_sdflash_t a;
+    kkfs_t fs;
+    kkfs_okuyucu_t o;
+    kk_kayit_t k;
+    uint32_t rng = 77, kartta = 0, yeniden = 0, adet = 0;
+    int hepsi_ok = 1;
+    const uint32_t ADET = 60000u;
+
+    sd_sim_olustur(&sd, 8u * 600u + 32u, model, 71);
+    KONTROL(kk_sdflash_baslat(&a, &sd.blok, 16, 600) == KK_OK);
+    KONTROL(kkfs_format(&a.flash, T_FMT) == KK_OK && kkfs_mount(&fs, &a.flash) == KK_OK);
+
+    for (uint32_t i = 1; i <= ADET; i++) {
+        uint32_t sira = fs.sonraki_sira_no;
+        memset(&k, 0, sizeof(k));
+        k.tip = KK_TIP_ORNEK;
+        k.zaman_s = i;                                 /* yük: her kayıt kendi numarasını taşır */
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        if (rng % 12u == 0) sd_sim_kes(&sd, (int32_t)(rng % 11u == 0 ? 3 : 0));
+        while (kkfs_ekle(&fs, &k) != KK_OK) {
+            sd_sim_elektrik_ver(&sd);
+            if (kk_sdflash_baslat(&a, &sd.blok, 16, 600) != KK_OK || kkfs_mount(&fs, &a.flash) != KK_OK) { hepsi_ok = 0; break; }
+            if (fs.sonraki_sira_no > sira) { kartta++; break; }     /* karta ulaşmış: yeniden yazma */
+            yeniden++;
+        }
+    }
+    sd_sim_elektrik_ver(&sd);
+    KONTROL(hepsi_ok);
+    KONTROL(kkfs_okuyucu_ac(&fs, &o, 0, 0xFFFFFFFFu) == KK_OK);
+    while (kkfs_sonraki(&o, &k) == KK_OK) {
+        adet++;
+        if (k.zaman_s != adet || k.sira_no != adet) hepsi_ok = 0;   /* kayıp, tekrar ya da sıra hatası */
+    }
+    KONTROL(hepsi_ok && adet == ADET);
+    KONTROL(yeniden > 1000u && (model == SD_YIRTIK_ONEK || kartta > 1000u));
+    printf("  %s: %lu SD hatasi; %lu kez kayit kartta bulundu, %lu kez yeniden yazildi; %lu / %lu kayit tam ve tek\n",
+           ad, (unsigned long)sd.yirtik_blok, (unsigned long)kartta, (unsigned long)yeniden,
+           (unsigned long)adet, (unsigned long)ADET);
+    sd_sim_yok_et(&sd);
+}
+
+/* Bölümler birbirinden bağımsızdır. Argümansız: hepsi sırayla (resmi koşu).
+ * "kkfs_test.exe 3" gibi: yalnızca o bölüm; 1..5 ayrı süreçlerde aynı anda çalıştırılabilir. */
+int main(int argc, char **argv)
+{
+    int bolum = argc > 1 ? atoi(argv[1]) : 0;
     printf("=== KKFS PC testleri ===\n");
-    test_crc();
-    test_flash_kurallari();
-    test_kayit();
-    test_kesinti_yazma();
-    test_kesinti_silme();
-    test_format();
-    test_mount();
-    test_ekle();
-    test_okuma();
-    test_mount_ikili();
-    test_ringbuf();
-    test_tampon_boyutu();
-    test_rastgele_kesinti(10000u, 2026u);
-    test_sdflash();
-    test_sdflash_onbellek();
-    test_sd_kesinti(10000u, 2026u);
+    if (bolum == 0 || bolum == 1) {
+        test_crc();
+        test_flash_kurallari();
+        test_kayit();
+        test_kesinti_yazma();
+        test_kesinti_silme();
+        test_format();
+        test_mount();
+        test_ekle();
+        test_okuma();
+        test_mount_ikili();
+        test_ringbuf();
+        test_tampon_boyutu();
+        test_olay();
+        test_sdflash();
+        test_sdflash_onbellek();
+        printf("[SD hatasindan kurtarma (T15)]\n");
+        test_sd_kurtarma(SD_YIRTIK_ATOMIK, "atomik");
+        test_sd_kurtarma(SD_YIRTIK_ONEK, "onek");
+    }
+    if (bolum == 0 || bolum == 2) test_rastgele_kesinti(10000u, 2026u);
+    if (bolum == 0 || bolum == 3) test_sd_atomik(10000u, 2026u);
+    if (bolum == 0 || bolum == 4) test_sd_onek(10000u, 2026u);
+    if (bolum == 0 || bolum == 5) test_sd_cop(10000u, 2026u);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
     return kalan == 0 ? 0 : 1;
