@@ -47,6 +47,12 @@ extern TIM_HandleTypeDef htim6;
 #define SISTEM_GUC_GELDI      3u         /* kart kapanmadan elektrik geri geldi, kayıt devam ediyor */
 #define SISTEM_SD_GELDI       4u         /* SD kart hata verdi, yeniden başlatıldı; bekleyen kayıtlar yazılıyor */
 
+#define SISTEM_TUTMA          5u         /* D4 ölçümü: kesintiden sonra yazılabilen deneme kaydı (zaman_ms = geçen süre) */
+
+/* D4: 1 iken kart, güç kaybı kaydından sonra ölene kadar deneme kaydı yazar. Son yazılabilen kaydın süresi,
+ * kondansatörlerin SD'yi ne kadar yaşattığını verir. Ölçüm bitince 0 yapılacak. */
+#define TUTMA_OLCUMU          1
+
 #define SD_DENEME_MS          1000u      /* SD hatasında yeniden bağlanma denemeleri arası */
 
 #define DOKUM_SURE_S          60u        /* butonla dökülecek süre: son 60 s (~600 kayıt) */
@@ -62,6 +68,7 @@ static volatile uint32_t ms_sayac = 0;        /* TIM6 tik sayısı */
 static volatile uint32_t zaman_s = 0;         /* Unix zamanı: açılışta RTC'den, sonra kesme ilerletir */
 static volatile uint16_t zaman_ms = 0;
 static volatile uint8_t  rtc_gecersiz = 0;
+static uint8_t zaman_tahmini = 0;             /* 1: RTC okunamadı, zaman son kayıttan tahmin edildi */
 static volatile int16_t  sicaklik = 0;        /* 0,25 °C; ana döngü saniyede bir I2C'den günceller */
 
 /* Güç kesintisi: kesme işaretler, ana döngü işler */
@@ -93,6 +100,8 @@ static kk_kayit_t yarim;
 static uint32_t   yarim_sira = 0;             /* o kaydın alacağı sıra numarası */
 static uint32_t   sd_hata_t0 = 0, sd_son_deneme = 0, sd_kurtarma = 0;
 static uint32_t   gec_guc_kaybi_s = 0;        /* SD yokken elektrik de kesildiyse o an; kart gelince yazılır */
+
+static uint32_t tutma_adet = 0, tutma_ms = 0; /* önceki kesintinin D4 sonucu (açılışta karttan okunur) */
 
 /* Veri dökümü: birkaç döngü turuna yayılır, durumu burada tutulur */
 static struct {
@@ -301,10 +310,67 @@ static int kkfs_ac(int format_izni)
   return rc == KK_OK;
 }
 
+#if TUTMA_OLCUMU
+/* Son 60 segmentteki (~7.600 kayıt) bütün güç kayıplarını karttan okuyup listeler: her birinden sonra kart kaç ms daha yazabilmiş?
+ * En son kesintinin sonucu tutma_adet / tutma_ms'de kalır (LCD için). */
+static void tutma_oku(void)
+{
+  kkfs_okuyucu_t o;
+  kk_kayit_t k;
+  uint32_t no = 0, sira = 0, zaman = 0;
+  int acik = 0;                               /* 1: bir güç kaybı görüldü, sonu bekleniyor */
+
+  if (kkfs_okuyucu_ac(&fs, &o, 0, 0xFFFFFFFFu) != KK_OK) return;
+  if (fs.aktif_sektor > 60u) o.sektor = fs.aktif_sektor - 60u;   /* zaman yerine konuma göre: saat bozuk olsa da çalışır */
+  printf("D4: son 60 segmentteki kesintiler (karttan)\n");
+  while (kkfs_sonraki(&o, &k) == KK_OK)
+  {
+    if (k.tip != KK_TIP_SISTEM) continue;
+    if (k.ayrilmis == SISTEM_TUTMA) { tutma_adet++; tutma_ms = k.zaman_ms; continue; }
+    if (acik)
+    {
+      printf("  D4 #%lu: saat %02lu:%02lu:%02lu, sira %lu, deneme kaydi %lu, son yazma %lu. ms, sonra %s\n",
+             no, zaman / 3600u % 24u, zaman / 60u % 60u, zaman % 60u, sira, tutma_adet, tutma_ms,
+             k.ayrilmis == SISTEM_ACILIS ? "KAPANDI" : "kapanmadan elektrik/SD geldi");
+    }
+    acik = (k.ayrilmis == SISTEM_GUC_KAYBI);
+    if (acik || k.ayrilmis != SISTEM_ACILIS) { tutma_adet = 0; tutma_ms = 0; }
+    if (acik) { no++; sira = k.sira_no; zaman = k.zaman_s; }
+    else if (k.ayrilmis == SISTEM_ACILIS) printf("  acilis: sira %lu, saat %02lu:%02lu:%02lu\n", k.sira_no,
+                                                 k.zaman_s / 3600u % 24u, k.zaman_s / 60u % 60u, k.zaman_s % 60u);
+  }
+  if (acik) printf("  D4 #%lu: saat %02lu:%02lu:%02lu, sira %lu, deneme kaydi %lu, son yazma %lu. ms (bu acilistan onceki)\n",
+                   no, zaman / 3600u % 24u, zaman / 60u % 60u, zaman % 60u, sira, tutma_adet, tutma_ms);
+  else      { tutma_adet = 0; tutma_ms = 0; }
+  printf("D4: liste bitti, %lu kesinti\n", no);
+}
+#endif
+
+/* KKFS'ye en son yazılan kaydın zamanı (RTC okunamazsa zaman oradan sürsün, geriye gitmesin). 0: yok */
+static uint32_t son_kayit_zamani(void)
+{
+  kk_kayit_t k;
+  if (fs.aktif_sektor == 0 || fs.yazma_ofseti <= KKFS_BASLIK_BOYUT) return 0;
+  uint32_t adres = fs.aktif_sektor * kkfs_sd.flash.sector_size + fs.yazma_ofseti - KK_KAYIT_BOYUT;
+  if (kkfs_sd.flash.read(&kkfs_sd.flash, adres, &k, sizeof(k)) != KK_OK || !kk_kayit_gecerli(&k)) return 0;
+  return k.zaman_s;
+}
+
 /* Açılış kaydını yazar ve örneklemeyi başlatır (kart ilk kez hazır olduğunda, bir kez) */
 static void kaydi_baslat(void)
 {
   uint32_t baslangic = rtc_unix();
+  if (baslangic == 0)                                   /* saat okunamıyor: son kayıttan devam et, işaretle */
+  {
+    baslangic = son_kayit_zamani() + 1u;
+    rtc_gecersiz = 1;
+    zaman_tahmini = 1;
+    printf("RTC okunamadi: zaman son kayittan surduruluyor (tahmini)\n");
+  }
+
+#if TUTMA_OLCUMU
+  tutma_oku();
+#endif
 
   /* "Cihaz bu anda açıldı" (kesintiden sonra açılışlar raporda buradan sayılır) */
   if (sistem_kaydi_yaz(SISTEM_ACILIS, baslangic) == KK_OK)
@@ -329,7 +395,7 @@ static void kaydi_baslat(void)
 
 void uygulama_baslat(void)
 {
-  printf("\n=== Kara Kutu v0.6.1 (SD kurtarma + CRC) ===\n");
+  printf("\n=== Kara Kutu v0.7.3 (D4 listesi + I2C kurtarma) ===\n");
 
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* DWT döngü sayacı: µs ölçümleri için */
   DWT->CYCCNT = 0;
@@ -339,14 +405,16 @@ void uygulama_baslat(void)
   HAL_TIM_Base_Start_IT(&htim6);                    /* 1 ms tik (henüz kayıt üretmiyor) */
   HAL_TIM_IC_Start_IT(&htim2, TIM_CHANNEL_1);       /* mesafe yankısı yakalama */
 
+  i2c_hazirla();                                    /* LCD + RTC hattı kilitli kaldıysa aç */
   printf("Ivmeolcer WHO_AM_I = 0x%02X (beklenen 0x3F)\n", ivme_baslat());
-  rtc_gecersiz = (uint8_t)rtc_hazirla();
-  printf("RTC %s\n", rtc_gecersiz ? "gecersizdi -> derleme zamanina kuruldu" : "gecerli");
+  int rtc = rtc_hazirla();
+  rtc_gecersiz = (rtc != 0);
+  printf("RTC %s\n", rtc == 0 ? "gecerli" : rtc == 1 ? "gecersizdi -> derleme zamanina kuruldu" : "OKUNAMADI");
   int16_t s;
   if (rtc_sicaklik(&s) == 0) sicaklik = s;
 
   lcd_baslat();
-  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.6.1");
+  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.7.3");
   lcd_imlec(0, 1); lcd_yaz("SD aciliyor...");
   guc_baslat();
 
@@ -463,23 +531,37 @@ static void olayi_yaz(void)
 /* Saniyede bir: LCD ve konsol */
 static void durum_goster(void)
 {
+  static uint32_t i2c_hata_s = 0;
   rtc_zaman_t z;
   char satir[24];
   int16_t s;
 
-  if (rtc_sicaklik(&s) == 0) sicaklik = s;
+  int i2c_var = (rtc_sicaklik(&s) == 0);
+  if (i2c_var) sicaklik = s;
+  else if (!kesik_mod && ++i2c_hata_s % 10u == 1u)       /* ilk hatada ve sonra 10 s'de bir */
+  {
+    printf("I2C (LCD+RTC) cevap vermiyor, kurtarma deneniyor\n");
+    if (i2c_hazirla() == 0) lcd_baslat();
+  }
+  if (i2c_var && zaman_tahmini)                          /* saat geri geldi: tahmini zamanı düzelt (yalnız ileri) */
+  {
+    uint32_t t = rtc_unix();
+    if (t > zaman_s) { __disable_irq(); zaman_s = t; __enable_irq(); rtc_gecersiz = 0; zaman_tahmini = 0; }
+  }
   s = sicaklik;                               /* okunamadıysa son bilinen değer */
   int16_t s_tam = (int16_t)(s / 4), s_kesir = (int16_t)((s < 0 ? -s : s) % 4 * 25);
 
-  if (!kesik_mod && rtc_oku(&z) == 0)
+  if (!kesik_mod && i2c_var && rtc_oku(&z) == 0)
   {
     snprintf(satir, sizeof satir, "%02u:%02u:%02u %3d.%02dC", z.saat, z.dakika, z.saniye, s_tam, s_kesir);
     lcd_imlec(0, 0); lcd_yaz(satir);
   }
-  if (!kesik_mod)
+  if (!kesik_mod && i2c_var)
   {
     if (kkfs_hazir) snprintf(satir, sizeof satir, "Kayit:%-10lu", fs.sonraki_sira_no - 1u);
     else            snprintf(satir, sizeof satir, "SD HATA! bekle  ");
+    if (tutma_adet > 0 && ms_sayac < 15000u)   /* D4 sonucu ilk 15 saniye ekranda: PC bağlı olmadan da okunur */
+      snprintf(satir, sizeof satir, "Tutma:%3lums %3lu ", tutma_ms, tutma_adet);
     lcd_imlec(0, 1); lcd_yaz(satir);
   }
 
@@ -559,6 +641,22 @@ static void kesinti_isle(void)
   kesik_mod = 1;                                        /* 3) artık SD'ye yazma yok */
   lcd_arka_isik(0);                                     /* 4) akımı azalt */
   HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);      /* kırmızı LED: kesik */
+
+#if TUTMA_OLCUMU
+  while (kkfs_hazir && guc_durum() == GUC_KESIK)        /* D4: enerji bitene kadar yaz */
+  {
+    kk_kayit_t k;
+    uint32_t gecen = (DWT->CYCCNT - kesinti_cyc) / 168000u;
+    if (gecen > 20000u) break;                          /* kart USB'den de besleniyor: ölçüm anlamsız */
+    memset(&k, 0, sizeof(k));
+    k.tip       = KK_TIP_SISTEM;
+    k.ayrilmis  = SISTEM_TUTMA;
+    k.bayraklar = KK_BAYRAK_KESINTIDE;
+    k.zaman_s   = zaman_s;
+    k.zaman_ms  = (uint16_t)gecen;
+    kkfs_yaz(&k);
+  }
+#endif
 
   printf("!!! GUC KESINTISI (t = %lu ms): tamponda %lu kayit vardi, yazildi; guc kaybi kaydi %s "
          "(sira %lu..%lu); dogrulamadan bu yana %lu us\n",

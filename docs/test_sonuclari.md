@@ -37,6 +37,8 @@
 | D18a | 2026-12-21 | v0.6'nın kartta ilk denemesi | **Başarısız:** kart başladı ama her okuma reddedildi (53 s, 0 kayıt). Sebep v0.6'daki CRC16 denetiminin eksikliği (CMD59 yok) → T16 |
 | T16 | 2026-12-21 | **SD sürücüsü SPI düzeyinde kart taklidiyle** (PC), CMD59 + CRC7 + CRC16 iki yönde | Eski sürücü hatayı yeniden üretti (okuma 0 / 200), yeni sürücü **200 / 200**; gürültülü hatta 5.000 yaz + oku'da **sessiz bozulma 596 → 0** |
 | D18 | 2026-12-21 | **A3 + SD kurtarma gerçek kartta** (v0.6.1): 3 olay, SD hattı ~10 s koparıldı, döküm | 3 / 3 olay kaydedildi (1.074 örnek, hepsi 10 ms aralıklı, tekrar yok); SD kendiliğinden kurtarıldı; döküm **1.577 / 1.577 CRC doğru, sıra boşluğu 0**; kayıp yalnızca tamponu aşan 37 örnek |
+| D19 | 2026-12-21 | **Güç tutma devresi** (3 × 3300 µF, röle, STM32 bağlı değil) | Ölçülen sığa **9.996–10.011 µF**; kesintide giriş 8 ms içinde 0 V, çıkış yavaş iniyor; diyot kaçağının algılamayı geciktirdiği bulundu, 1 kΩ ile giderildi |
+| **D4** | 2026-12-21 | **Gerçek elektrik kesintisi: kondansatörle yazılabilen süre** | Kart kesinti doğrulandıktan sonra **29 ve 31 ms** daha SD'ye yazabildi (26 ve 25 kayıt, hepsi sağlam). **Bulgu:** 3. kesintide I2C hattı kilitliyken güç kaybı kaydı yazılamadı → düzeltildi |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -949,11 +951,66 @@ geleni kendisi reddeder); yolda bozulan blok en çok 3 kez denenir; CMD59'u dest
 | Tik en uzun | 1.000 µs (SD yokken ve olay yazılırken de) |
 
 **Beklenmeyen olay:** Denemenin 51. saniyesinde kart yeniden başladı. Sıra numaraları kesintisiz sürdü (13415 → açılış
-kaydı 13416). Sebebi çıktıdan belirlenemiyor.
+kaydı 13416). Sebep: mavi buton yerine yanlışlıkla siyah reset butonuna basıldı (kullanıcı doğruladı).
 
 **Sınırlar:** SD ~6,4 s'den uzun yok olursa en yeni kayıtlar tampona sığmaz. İvmeölçer ±2 g ile sınırlıdır (bu denemede
 en büyük değer 1.342 mg, kırpılma yok). Kartın RTC'si bilgisayar saatinden yaklaşık yarım saat geridir; aralıklar doğru,
 mutlak saat kaymıştır.
+
+---
+
+## D19 — Güç tutma devresi, 1. aşama (STM32 bağlı değil)
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-21 |
+| **Devre** | Ayrı breadboard: Nano 5V → röle (COM–NC) → D1 (1N5819) → ÇIKIŞ; ÇIKIŞ ─ 100 Ω ─ KOND (dolum), KOND ─ D2 (1N5819) ─ ÇIKIŞ (boşalma); 3 × 3300 µF; deneme yükü 220 Ω |
+| **Ölçen** | Arduino Nano ADC'si (`nano_guc/nano_guc.ino`), her uç 10 kΩ üzerinden |
+
+| Ölçüm | Kondansatörsüz | 3 × 3300 µF ile |
+|---|---|---|
+| Normal: GİRİŞ / ÇIKIŞ / KOND | 4,69 / 4,40 / 4,40 V | 4,69 / 4,40 / 4,39 V |
+| Kesintide ÇIKIŞ | ilk ölçümde 0 V | 4,10 V'tan başlar, 4 s'de 0,74 V |
+| Boşalmadan hesaplanan sığa | — | **10.011 ve 9.985 µF** (etiket: 9.900) |
+| Kesintiden sonra yeniden dolma | — | ~5 s'de 4,3 V |
+
+**Bulgu:** Kondansatör varken GİRİŞ, röle açıldığı halde sıfıra inmedi, ÇIKIŞ'ı birebir izledi (3,43 / 3,43 V ...). Röle açılınca bu
+nokta boşta kalıyor; Schottky diyotun mikroamper düzeyindeki ters kaçağı onu ÇIKIŞ gerilimine çekmeye yetiyor (en olası açıklama;
+kaçak ayrıca ölçülmedi). Kesinti bu noktadan algılanacağı için düzeltilmeden bırakılsaydı kart kesintiyi **zamanında fark etmezdi**.
+Önlem: GİRİŞ ile GND arasına 1 kΩ boşaltma direnci. **Doğrulama:** direnç takıldıktan sonra iki kesintide de GİRİŞ, ilk ölçümden
+(8 ms) itibaren **0,00 V**; ÇIKIŞ aynı anda 4,10 V; hesaplanan sığa 9.997 ve 9.996 µF.
+
+---
+
+## D4 — Gerçek elektrik kesintisi: kondansatörle yazılabilen süre
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-21 gecesi (kartın saati ~25 dk geri) |
+| **Kod** | dal `h9-guc-tutma`, uygulama v0.7 (`TUTMA_OLCUMU = 1`), `nano_guc.ino` 2. aşama |
+| **Düzenek** | D19 devresi; kart yalnızca bu devreden beslendi (ST-LINK USB'si çıkık), röle 4 s açıldı. Kaynak Nano'nun 5V pini: yük altında 4,3 V |
+| **Yöntem** | Kart, güç kaybı kaydından sonra ölene kadar deneme kaydı yazdı; her kayıt kesintinin doğrulanmasından bu yana geçen ms'yi taşır. Sonuç sonraki açılışta SD karttan okundu |
+| **Ham kayıt** | `docs/test_kayitlari/D4_tutma_suresi_2026-12-21.txt` |
+
+| Kesinti | Güç kaybı kaydı | Sonrasında yazılan | Son yazma | Sıra bütünlüğü |
+|---|---|---|---|---|
+| 1 | 15012 ✓ | 26 kayıt | **29. ms** | 15038 → açılış 15039, boşluk yok |
+| 2 | 15648 ✓ | 25 kayıt | **31. ms** | 15673 → açılış 15674, boşluk yok |
+| 3 | **YOK** | — | — | açılış 16215; aşağıya bakınız |
+
+**Hat gerilimi (Nano, 1. ve 3. kesinti):** kesinti öncesi ~4,0 V; röle açılınca D2 ve iç dirençler yüzünden **anında ~3,5 V**, sonra
+~10 mV/ms düşüş (10.000 µF ile ~105 mA). Son yazma anında (3 ms doğrulama + 29-31 ms) hat **~3,2 V**. Tasarımda SD için
+varsayılan 3,8 V sınırı fazla temkinliymiş; bu kart ve modülle yazma ~3,2 V'a kadar sürdü.
+
+**Yeterli mi?** Güç kaybı kaydı normalde ~1 ms sürer (D15). En kötü durum: o anda süren bir segment açılışı (≤ 17 ms) + kaydın
+kendisinin de segment açtırması (~13 ms) ≈ 30 ms, yani **sınırda**. Olağan durumda pay geniştir; istatistiği T6 verecektir.
+
+**Bulgu (3. kesinti):** 2. kesintiden sonraki açılışta LCD + RTC'nin ortak I2C hattı kilitlendi (SDA 0'da kaldı). O sürümde her
+ekran yenilemesi hattı bekleyerek ana döngüyü saniyenin yaklaşık 0,9'unda meşgul ediyordu; kesinti büyük olasılıkla bu beklemeye
+denk geldi ve güç kaybı kaydına sıra gelmeden kart kapandı. Dosya sistemi sağlam kaldı (sıra numaraları sürüyor).
+**Düzeltmeler (v0.7.2-v0.7.3):** açılışta ve hatada I2C hattı 9 saat darbesiyle kurtarılıyor (kartta görüldü: `SDA=0 → 1,
+KURTARILDI`); hat bozukken LCD'ye yazılmıyor; kesinti algılanınca ekran yazımı yarıda bırakılıyor; RTC okunamazsa zaman son
+kayıttan sürdürülüp işaretleniyor. **Veri notu:** 15674-19408 arası kayıtların saati geçersizdir (saat okunamıyordu).
 
 ---
 
@@ -975,7 +1032,6 @@ mutlak saat kaymıştır.
 |---|---|---|
 | D2 | W25Q gerçek silme / yazma süreleri (DWT) | H4–H5 |
 | D3 | Mount süresi (gerçek W25Q, dolu flash) | H5 |
-| D4 | Kesinti anında kondansatörün sağladığı süre (ölçüm) | H5 |
 | T6 | Gerçek donanımda otomatik elektrik kesme testi (Arduino + röle) | H6 |
 | T7 | Yazma hızı: KKFS vs LittleFS vs FatFs | H6 |
 | T8 | Yıpranma dağılımı (`silme_sayisi` histogramı) | H6 |

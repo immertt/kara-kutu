@@ -1,6 +1,7 @@
 /*
  * sensorler.c - Kara kutunun sensörleri (main.c'den taşındı; doğrulama: H2 deneyleri, D5)
  */
+#include <stdio.h>
 #include <string.h>
 #include "main.h"
 #include "sensorler.h"
@@ -134,6 +135,47 @@ uint32_t titresim_al_sifirla(void)
 
 /* ======================= Gerçek zaman saati (DS3231, I2C3) ======================= */
 
+/* I2C hattını kurtarır. İşlemci bir okumanın ortasında resetlenirse modül SDA'yı 0'da tutmaya devam eder ve
+ * hat kilitlenir. Çözüm (I2C standardı): SCL'ye elle en çok 9 darbe ver, modül kalan bitlerini bitirsin. */
+int i2c_hazirla(void)
+{
+  GPIO_InitTypeDef g = {0};
+  int scl0, sda0, scl, sda;
+
+  HAL_I2C_DeInit(&hi2c3);
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_9, GPIO_PIN_SET);
+  g.Mode  = GPIO_MODE_OUTPUT_OD;                       /* 0: hattı çek, 1: bırak (modülün direnci yukarı çeker) */
+  g.Pull  = GPIO_NOPULL;
+  g.Speed = GPIO_SPEED_FREQ_LOW;
+  g.Pin   = GPIO_PIN_8;  HAL_GPIO_Init(GPIOA, &g);     /* SCL */
+  g.Pin   = GPIO_PIN_9;  HAL_GPIO_Init(GPIOC, &g);     /* SDA */
+  bekle_us(50);
+  scl0 = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8);
+  sda0 = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
+
+  for (int i = 0; i < 9 && HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9) == GPIO_PIN_RESET; i++)
+  {
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_RESET); bekle_us(10);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);   bekle_us(10);
+  }
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_RESET); bekle_us(10);   /* STOP: SCL 1 iken SDA 0 -> 1 */
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_9, GPIO_PIN_RESET); bekle_us(10);
+  HAL_GPIO_WritePin(GPIOA, GPIO_PIN_8, GPIO_PIN_SET);   bekle_us(10);
+  HAL_GPIO_WritePin(GPIOC, GPIO_PIN_9, GPIO_PIN_SET);   bekle_us(50);
+  scl = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8);
+  sda = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_9);
+
+  __HAL_RCC_I2C3_FORCE_RESET();                        /* donanımın "meşgul" bayrağı takılı kalmış olabilir */
+  __HAL_RCC_I2C3_RELEASE_RESET();
+  HAL_I2C_Init(&hi2c3);
+
+  if (!(scl0 && sda0 && scl && sda))
+    printf("I2C hatti (LCD+RTC): once SCL=%d SDA=%d, kurtarmadan sonra SCL=%d SDA=%d -> %s\n", scl0, sda0, scl, sda,
+           (scl && sda) ? "KURTARILDI" : "HALA KILITLI, kablolara bak (PA8, PC9, 5V, GND)");
+  return (scl && sda) ? 0 : -1;
+}
+
 /* DS3231 sayıları BCD olarak saklar: 0x45 -> 45 */
 static uint8_t bcd2bin(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 static uint8_t bin2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
@@ -161,7 +203,7 @@ static void rtc_derleme_zamanina_kur(void)
 int rtc_hazirla(void)
 {
   uint8_t durum = 0;                        /* durum register'ı 0x0F, bit 7 = OSF (saat durmuştu) */
-  HAL_I2C_Mem_Read(&hi2c3, DS3231_ADRES, 0x0F, I2C_MEMADD_SIZE_8BIT, &durum, 1, 10);
+  if (HAL_I2C_Mem_Read(&hi2c3, DS3231_ADRES, 0x0F, I2C_MEMADD_SIZE_8BIT, &durum, 1, 10) != HAL_OK) return 2;
   if (durum & 0x80)
   {
     rtc_derleme_zamanina_kur();

@@ -3,6 +3,7 @@
  */
 #include "main.h"
 #include "arayuz.h"
+#include "guc.h"
 
 extern I2C_HandleTypeDef hi2c3;
 extern TIM_HandleTypeDef htim3;
@@ -57,7 +58,9 @@ void lcd_imlec(uint8_t sutun, uint8_t satir)
 
 void lcd_yaz(const char *s)
 {
-  while (*s) lcd_gonder((uint8_t)*s++, LCD_RS);
+  /* Tam bir ekran yenilemesi ~20 ms sürer; kesintide kartın yazabildiği toplam süre ~30 ms (D4).
+   * Elektrik gittiyse yarıda bırak: ana döngü hemen güç kaybı kaydına dönsün. */
+  while (*s && guc_durum() != GUC_KESIK) lcd_gonder((uint8_t)*s++, LCD_RS);
 }
 
 

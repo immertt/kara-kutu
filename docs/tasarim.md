@@ -306,6 +306,20 @@ Ayrı bir indeks yapısı tutmaya gerek yoktur; indeks zaten segment başlıklar
 - Kullanılabilir gerilim düşümü: ~4,7 V (diyot sonrası) → ~3,2 V (LDO'nun alt sınırı) = 1,5 V.
 - `C = I × t / ΔV = 0,15 × 0,025 / 1,5 ≈ 2500 µF` → **3300 µF yeterli** (arka ışık kapatılırsa pay artar).
 
+> ⚠️ **Güncelleme (2026-12-21): algılama noktası kondansatörün ÖNÜNE alınacak.** SD modülünün AMS1117 regülatörü ~1,1 V
+> düşüm ister; kartın en az 2,7 V'a ihtiyacı olduğundan 5V hattı ~3,8 V'un altına inince SD yazamaz. Kesinti eşiği ise
+> 3,6 V: hat kondansatörle yavaş düşerse kesinti, SD'nin sınırı geçildikten SONRA anlaşılırdı. Yeni devre:
+>
+> ```
+> dış 5V ──[röle]──┬──►|── 1N5819 ──┬──────────► kart 5V pini, SD modülü
+>                  │                │
+>            10k/10k bölücü     3 x 3300 µF
+>               └► PC1              │
+>                  GND             GND
+> ```
+> Röle açılınca diyotun giriş tarafı hemen düşer (kondansatör orayı besleyemez) ve kesinti ~3 ms'de doğrulanır.
+> Ön hesap (ölçülecek): 5,0 − 0,35 = 4,65 V → 3,8 V; 9.900 µF × 0,85 V / 0,2 A ≈ **42 ms**. Kaba ihtiyaç 30-40 ms (D15).
+
 ---
 
 ## 9. Yazılım yapısı

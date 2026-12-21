@@ -1,0 +1,17 @@
+D4 - Kondansatorle yazilabilen sure. Kart ciktisi v0.7.2 ile SD karttan okundu; Nano tablosu seyreltilmistir.
+
+=== Kart (SWV) ===
+I2C hatti (LCD+RTC): once SCL=1 SDA=0, kurtarmadan sonra SCL=1 SDA=1 -> KURTARILDI
+KKFS mount: rc=0, 37 ms, ikili arama, segment 153, sonraki sira no 19409, atlanan yuva 0
+  acilis: sira 14014, saat 23:35:12
+  D4 #3: saat 23:36:51, sira 15012, deneme kaydi 26, son yazma 29. ms, sonra KAPANDI
+  acilis: sira 15039, saat 23:36:58
+  D4 #4: saat 23:37:58, sira 15648, deneme kaydi 25, son yazma 31. ms, sonra KAPANDI
+  acilis: sira 15674, saat 00:00:00
+  acilis: sira 16215, saat 00:00:00      <- 3. kesinti: guc kaybi kaydi yok
+(Listedeki #1 ve #2 bu deneyden onceki, kartin kapanmadigi olaylardir.)
+
+=== Nano: ms (role acilmasindan), CIKIS mV ===
+1. kesinti: -6:4121  0:3502  10:3414  20:3282  30:3162  40:3078  50:2972  60:2875  80:2681  100:2491  118:2350
+3. kesinti: -6:4142  2:3547  12:3468  20:3379  30:3268  40:3171  50:3073  60:2975  80:2785  100:2598  118:2430
+2. kesintinin tablosu, elektrik geri verilirken Nano yeniden basladigi icin alinamadi.
