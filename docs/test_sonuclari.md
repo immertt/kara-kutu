@@ -39,6 +39,7 @@
 | D18 | 2026-12-21 | **A3 + SD kurtarma gerçek kartta** (v0.6.1): 3 olay, SD hattı ~10 s koparıldı, döküm | 3 / 3 olay kaydedildi (1.074 örnek, hepsi 10 ms aralıklı, tekrar yok); SD kendiliğinden kurtarıldı; döküm **1.577 / 1.577 CRC doğru, sıra boşluğu 0**; kayıp yalnızca tamponu aşan 37 örnek |
 | D19 | 2026-12-21 | **Güç tutma devresi** (3 × 3300 µF, röle, STM32 bağlı değil) | Ölçülen sığa **9.996–10.011 µF**; kesintide giriş 8 ms içinde 0 V, çıkış yavaş iniyor; diyot kaçağının algılamayı geciktirdiği bulundu, 1 kΩ ile giderildi |
 | **D4** | 2026-12-21 | **Gerçek elektrik kesintisi: kondansatörle yazılabilen süre** | Kart kesinti doğrulandıktan sonra **29 ve 31 ms** daha SD'ye yazabildi (26 ve 25 kayıt, hepsi sağlam). **Bulgu:** 3. kesintide I2C hattı kilitliyken güç kaybı kaydı yazılamadı → düzeltildi |
+| **T6** | 2026-12-22 | **Gerçek donanımda otomatik elektrik kesintisi** (Nano + röle, rastgele an, kart yazarken) | **171 / 171** kesintide güç kaybı kaydı yazıldı; 25.742 kayıtta **sıra boşluğu 0**, yarım/bozuk 0; her açılış başarılı. Hedef 500'ün 171'i yapıldı |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -1011,6 +1012,40 @@ denk geldi ve güç kaybı kaydına sıra gelmeden kart kapandı. Dosya sistemi 
 **Düzeltmeler (v0.7.2-v0.7.3):** açılışta ve hatada I2C hattı 9 saat darbesiyle kurtarılıyor (kartta görüldü: `SDA=0 → 1,
 KURTARILDI`); hat bozukken LCD'ye yazılmıyor; kesinti algılanınca ekran yazımı yarıda bırakılıyor; RTC okunamazsa zaman son
 kayıttan sürdürülüp işaretleniyor. **Veri notu:** 15674-19408 arası kayıtların saati geçersizdir (saat okunamıyordu).
+
+---
+
+## T6 — Gerçek donanımda otomatik elektrik kesintisi
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-22 gecesi (iki oturum: 48 + 123 kesinti) |
+| **Kod** | dal `h9-guc-tutma`, uygulama v0.8 (`T6_TESTI = 1`, `TUTMA_OLCUMU = 1`), `nano_guc.ino`, `t6_rapor.c` |
+| **Yöntem** | Nano, röleyle kartın beslemesini 7–11 s (rastgele) açık tutup 4 s keser. Kart her kesintide güç kaybı kaydından sonra **ölene kadar yazar**, yani elektrik her seferinde SD'ye yazma sürerken biter. Sonuç kartın kendi kayıtlarından çıkarılır |
+| **Raporun denetimi** | `t6_rapor.c` PC'de sonucu bilinen 299 sahte kapanışla denendi, hepsini doğru sınıfladı |
+| **Ham kayıt** | `docs/test_kayitlari/T6_2026-12-22.txt` (son rapor), `T6_ara_2026-12-22.txt` (48. kesintideki ara rapor) |
+
+| Ölçüm | 48. kesintide (ara) | **171. kesintide (son)** |
+|---|---|---|
+| Elektrik kesintisiyle kapanma | 48 | **171** (Nano'nun sayacı da 171) |
+| Güç kaybı kaydı yazılmış | 48 / 48 | **171 / 171** |
+| Kayıt / sıra boşluğu / geri giden sıra | 10.913 / 0 / 0 | **25.742 / 0 / 0** |
+| CRC ile elenen yarım yuva | 0 | **0** |
+| Kesinti doğrulandıktan sonra yazılabilen süre (ms) | 7 / 26 / 32 | en az **7**, ortalama **24**, en çok **32** |
+| Dağılım (ms) | | 5-9: 1 · 10-14: 6 · 15-19: 6 · 20-24: 56 · 25-29: 88 · 30-34: 14 |
+| Mount (ms) | ort. 33, en çok 51 | ort. 33, en çok 51 |
+| Reset / debugger ile kapanma (kesinti sayılmadı) | 3 | 5 |
+
+**Anlamı:** 171 kesintinin her birinde elektrik, kart SD'ye yazarken bitti (güç kaybı kaydından sonra ölene kadar deneme kaydı
+yazılıyor). Hiçbirinde kayıt kaybolmadı, iki kez yazılmadı, bozuk kayıt kabul edilmedi ve kart her seferinde açıldı. Güç kaybı
+kaydı için gereken ~1 ms'ye karşılık en kötü durumda 7 ms kaldı. 0 hata / 171 deneme, gerçek hata oranının %95 güvenle
+**%1,8'in altında** olduğunu söyler ("üç kuralı": 3 / 171); 500'e tamamlanırsa bu sınır %0,6'ya iner.
+
+**Notlar:** Dört açılışta saat ilk anda okunamadı, ~1 s içinde kurtarıldı (44 kayıt "saat geçersiz" bayraklı). "Açılış numarası atlaması: 2" kayıp
+değildir: kart uzun süre (> 800 kayıt) açık kalınca numara 1'den yeniden başlar. **Düzenek sorunu:** elektrik geri verilirken Nano'nun 5V'u çöküyor;
+Nano sık sık resetlendi ve 46. kesintide USB bağlantısı kopup takıldı. Bu, test düzeneğine aittir, kara kutuya değil; Nano'ya bekçi (watchdog) eklendi
+ve ikinci oturumda (123 kesinti) Nano çok kez resetlenmesine rağmen sayacıyla sürdü. Bir "olay" kaydı oluştu (büyük olasılıkla röle titreşimi).
+Saatin ilk anda okunamadığı açılışlar: ~11 (121 kayıt bayraklı), hepsi kendiliğinden kurtuldu.
 
 ---
 

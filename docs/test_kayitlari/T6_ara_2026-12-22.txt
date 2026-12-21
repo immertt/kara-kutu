@@ -1,0 +1,13 @@
+T6 - ara rapor (kart, SWV), 2026-12-22 ~01:00
+
+KKFS mount: rc=0, 33 ms, ikili arama, segment 255, sonraki sira no 32324, atlanan yuva 0
+=== T6 RAPORU (test 1) ===
+Acilis: 52 (elektrikle: 49), acilis numarasi atlamasi: 2
+Elektrik kesintisiyle kapanma: 48; guc kaybi kaydi VAR: 48, YOK: 0 | reset/debugger ile: 3
+Kayit: 10913; sira boslugu: 0 (0 kayit), geri giden sira: 0
+Yarim kalip CRC ile elenen yuva: 0
+Kesintiden sonra yazilabilen sure: en az 7, ortalama 26, en cok 32 ms (1079 deneme kaydi)
+  dagilim (ms): 0-4:0 5-9:1 10-14:0 15-19:3 20-24:8 25-29:22 30-34:14 35-39:0 40+:0
+Mount: ortalama 33, en cok 51 ms | gucten kayda: ortalama 302, en cok 2267 ms
+Diger: kapanmadan guc geldi 0, SD kurtarma 0, olay 0, saati gecersiz kayit 44
+=== T6 RAPORU BITTI ===

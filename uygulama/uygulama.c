@@ -31,6 +31,7 @@
 #include "kkfs.h"
 #include "ringbuf.h"
 #include "olay.h"
+#include "t6_rapor.h"
 
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim6;
@@ -52,6 +53,10 @@ extern TIM_HandleTypeDef htim6;
 /* D4: 1 iken kart, güç kaybı kaydından sonra ölene kadar deneme kaydı yazar. Son yazılabilen kaydın süresi,
  * kondansatörlerin SD'yi ne kadar yaşattığını verir. Ölçüm bitince 0 yapılacak. */
 #define TUTMA_OLCUMU          1
+
+/* T6: otomatik kesinti testi. Açılış kaydına test bilgisi yazılır (t6_rapor.h), açılışta bip çalmaz.
+ * Kart CubeIDE'den (debugger ile) başlatılırsa karttaki kayıtlardan sonuç raporunu yazar. Test bitince 0 yapılacak. */
+#define T6_TESTI              1
 
 #define SD_DENEME_MS          1000u      /* SD hatasında yeniden bağlanma denemeleri arası */
 
@@ -101,7 +106,8 @@ static uint32_t   yarim_sira = 0;             /* o kaydın alacağı sıra numar
 static uint32_t   sd_hata_t0 = 0, sd_son_deneme = 0, sd_kurtarma = 0;
 static uint32_t   gec_guc_kaybi_s = 0;        /* SD yokken elektrik de kesildiyse o an; kart gelince yazılır */
 
-static uint32_t tutma_adet = 0, tutma_ms = 0; /* önceki kesintinin D4 sonucu (açılışta karttan okunur) */
+static uint32_t son_mount_ms = 0;
+static int t6_no = 0;                         /* T6: bu açılışın sırası; 0: test dışı (debugger bağlı) */
 
 /* Veri dökümü: birkaç döngü turuna yayılır, durumu burada tutulur */
 static struct {
@@ -304,47 +310,18 @@ static int kkfs_ac(int format_izni)
     rc = kkfs_format(&kkfs_sd.flash, rtc_unix());
     if (rc == KK_OK) rc = kkfs_mount(&fs, &kkfs_sd.flash);
   }
+  son_mount_ms = HAL_GetTick() - t0;
   printf("KKFS mount: rc=%d, %lu ms, %s, segment %lu, sonraki sira no %lu, atlanan yuva %lu\n",
-         rc, HAL_GetTick() - t0, fs.mount_ikili ? "ikili arama" : "tam tarama",
+         rc, son_mount_ms, fs.mount_ikili ? "ikili arama" : "tam tarama",
          fs.segment_adedi, fs.sonraki_sira_no, fs.atlanan_yuva);
   return rc == KK_OK;
 }
 
-#if TUTMA_OLCUMU
-/* Son 60 segmentteki (~7.600 kayıt) bütün güç kayıplarını karttan okuyup listeler: her birinden sonra kart kaç ms daha yazabilmiş?
- * En son kesintinin sonucu tutma_adet / tutma_ms'de kalır (LCD için). */
-static void tutma_oku(void)
+/* Program CubeIDE'nin debugger'ıyla mı çalışıyor? (elektrik kesilince sıfırlanır) */
+static int debugger_var(void)
 {
-  kkfs_okuyucu_t o;
-  kk_kayit_t k;
-  uint32_t no = 0, sira = 0, zaman = 0;
-  int acik = 0;                               /* 1: bir güç kaybı görüldü, sonu bekleniyor */
-
-  if (kkfs_okuyucu_ac(&fs, &o, 0, 0xFFFFFFFFu) != KK_OK) return;
-  if (fs.aktif_sektor > 60u) o.sektor = fs.aktif_sektor - 60u;   /* zaman yerine konuma göre: saat bozuk olsa da çalışır */
-  printf("D4: son 60 segmentteki kesintiler (karttan)\n");
-  while (kkfs_sonraki(&o, &k) == KK_OK)
-  {
-    if (k.tip != KK_TIP_SISTEM) continue;
-    if (k.ayrilmis == SISTEM_TUTMA) { tutma_adet++; tutma_ms = k.zaman_ms; continue; }
-    if (acik)
-    {
-      printf("  D4 #%lu: saat %02lu:%02lu:%02lu, sira %lu, deneme kaydi %lu, son yazma %lu. ms, sonra %s\n",
-             no, zaman / 3600u % 24u, zaman / 60u % 60u, zaman % 60u, sira, tutma_adet, tutma_ms,
-             k.ayrilmis == SISTEM_ACILIS ? "KAPANDI" : "kapanmadan elektrik/SD geldi");
-    }
-    acik = (k.ayrilmis == SISTEM_GUC_KAYBI);
-    if (acik || k.ayrilmis != SISTEM_ACILIS) { tutma_adet = 0; tutma_ms = 0; }
-    if (acik) { no++; sira = k.sira_no; zaman = k.zaman_s; }
-    else if (k.ayrilmis == SISTEM_ACILIS) printf("  acilis: sira %lu, saat %02lu:%02lu:%02lu\n", k.sira_no,
-                                                 k.zaman_s / 3600u % 24u, k.zaman_s / 60u % 60u, k.zaman_s % 60u);
-  }
-  if (acik) printf("  D4 #%lu: saat %02lu:%02lu:%02lu, sira %lu, deneme kaydi %lu, son yazma %lu. ms (bu acilistan onceki)\n",
-                   no, zaman / 3600u % 24u, zaman / 60u % 60u, zaman % 60u, sira, tutma_adet, tutma_ms);
-  else      { tutma_adet = 0; tutma_ms = 0; }
-  printf("D4: liste bitti, %lu kesinti\n", no);
+  return (CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk) != 0;
 }
-#endif
 
 /* KKFS'ye en son yazılan kaydın zamanı (RTC okunamazsa zaman oradan sürsün, geriye gitmesin). 0: yok */
 static uint32_t son_kayit_zamani(void)
@@ -368,12 +345,33 @@ static void kaydi_baslat(void)
     printf("RTC okunamadi: zaman son kayittan surduruluyor (tahmini)\n");
   }
 
-#if TUTMA_OLCUMU
-  tutma_oku();
-#endif
-
   /* "Cihaz bu anda açıldı" (kesintiden sonra açılışlar raporda buradan sayılır) */
-  if (sistem_kaydi_yaz(SISTEM_ACILIS, baslangic) == KK_OK)
+  kk_kayit_t k;
+  memset(&k, 0, sizeof(k));
+  k.tip       = KK_TIP_SISTEM;
+  k.ayrilmis  = SISTEM_ACILIS;
+  k.zaman_s   = baslangic;
+  k.bayraklar = rtc_gecersiz ? KK_BAYRAK_RTC_GECERSIZ : 0;
+#if T6_TESTI
+  if (debugger_var())
+  {
+    t6_rapor(&fs);
+    uint32_t t = rtc_unix();                            /* tarama uzun sürer: saati yeniden al */
+    if (t > baslangic) k.zaman_s = baslangic = t;
+  }
+  else
+  {
+    t6_no       = t6_son_acilis(&fs) + 1;
+    k.ax        = T6_TEST_NO;
+    k.ay        = (int16_t)t6_no;
+    k.az        = (int16_t)son_mount_ms;
+    k.mesafe_cm = (uint16_t)HAL_GetTick();
+    k.isik      = (uint16_t)fs.atlanan_yuva;
+    k.titresim  = (uint8_t)(RCC->CSR >> 25);
+  }
+  __HAL_RCC_CLEAR_RESET_FLAGS();
+#endif
+  if (kkfs_yaz(&k) == KK_OK)
   {
     printf("Acilis kaydi yazildi: sira no %lu\n", fs.sonraki_sira_no - 1u);
   }
@@ -389,13 +387,13 @@ static void kaydi_baslat(void)
   __enable_irq();
   kayit_basladi = 1;
 
-  buzzer_cal(2000, 80);
+  if (t6_no == 0) buzzer_cal(2000, 80);
   printf("Kayit basladi (%u ms periyot)\n", ORNEK_PERIYOT_MS);
 }
 
 void uygulama_baslat(void)
 {
-  printf("\n=== Kara Kutu v0.7.3 (D4 listesi + I2C kurtarma) ===\n");
+  printf("\n=== Kara Kutu v0.8 (T6: otomatik kesinti testi) ===\n");
 
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* DWT döngü sayacı: µs ölçümleri için */
   DWT->CYCCNT = 0;
@@ -414,7 +412,7 @@ void uygulama_baslat(void)
   if (rtc_sicaklik(&s) == 0) sicaklik = s;
 
   lcd_baslat();
-  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.7.3");
+  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.8  ");
   lcd_imlec(0, 1); lcd_yaz("SD aciliyor...");
   guc_baslat();
 
@@ -560,8 +558,7 @@ static void durum_goster(void)
   {
     if (kkfs_hazir) snprintf(satir, sizeof satir, "Kayit:%-10lu", fs.sonraki_sira_no - 1u);
     else            snprintf(satir, sizeof satir, "SD HATA! bekle  ");
-    if (tutma_adet > 0 && ms_sayac < 15000u)   /* D4 sonucu ilk 15 saniye ekranda: PC bağlı olmadan da okunur */
-      snprintf(satir, sizeof satir, "Tutma:%3lums %3lu ", tutma_ms, tutma_adet);
+    if (kkfs_hazir && t6_no > 0) snprintf(satir, sizeof satir, "T6 #%-4d %-7lu", t6_no, fs.sonraki_sira_no - 1u);
     lcd_imlec(0, 1); lcd_yaz(satir);
   }
 

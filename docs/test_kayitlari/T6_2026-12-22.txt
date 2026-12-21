@@ -1,0 +1,18 @@
+T6 - son rapor (kart, SWV), 2026-12-22 ~02:00, Nano sayaci 171
+
+KKFS mount: rc=0, 27 ms, ikili arama, segment 372, sonraki sira no 47153, atlanan yuva 0
+=== T6 RAPORU (test 1) ===
+Acilis: 177 (elektrikle: 172), acilis numarasi atlamasi: 4
+Elektrik kesintisiyle kapanma: 171; guc kaybi kaydi VAR: 171, YOK: 0 | reset/debugger ile: 5
+Kayit: 25742; sira boslugu: 0 (0 kayit), geri giden sira: 0
+Yarim kalip CRC ile elenen yuva: 0
+Kesintiden sonra yazilabilen sure: en az 7, ortalama 24, en cok 32 ms (3555 deneme kaydi)
+  dagilim (ms): 0-4:0 5-9:1 10-14:6 15-19:6 20-24:56 25-29:88 30-34:14 35-39:0 40+:0
+Mount: ortalama 33, en cok 51 ms | gucten kayda: ortalama 268, en cok 2267 ms
+Diger: kapanmadan guc geldi 0, SD kurtarma 0, olay 1, saati gecersiz kayit 121
+=== T6 RAPORU BITTI ===
+
+Nano son satirlar:
+#170 kesildi: GIRIS 0.00 V, 4 s sonunda CIKIS 1.31 V
+Kesinti 171/500 SURUYOR | GIRIS 4.38 V, CIKIS 4.05 V | role acilmayan: 0
+Kesinti 171/500 DURDU | GIRIS 4.36 V, CIKIS 4.00 V | role acilmayan: 0
