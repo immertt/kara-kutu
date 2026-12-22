@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#fff}</style></head><body>
+<svg width="1400" height="520" viewBox="0 0 1400 520" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>
+<style>.b{fill:#f4f7fb;stroke:#0b3d6e;stroke-width:2.5}.o{fill:#fff4e5;stroke:#c26a00;stroke-width:2.5}.p{fill:#fdecec;stroke:#b42318;stroke-width:2.5}.t{font-size:22px;font-weight:bold;fill:#0b2a4a;text-anchor:middle}.s{font-size:18px;fill:#333;text-anchor:middle}.w{stroke:#333;stroke-width:2.5;fill:none;marker-end:url(#a)}.h{font-size:20px;font-weight:bold;fill:#0b3d6e;text-anchor:middle}.z{fill:none;stroke:#9aafc7;stroke-width:2;stroke-dasharray:9 7}</style>
+<rect class="z" x="15" y="15" width="400" height="490" rx="14"/><text class="h" x="215" y="48">KESME (TIM6, her 1 ms)</text>
+<rect class="z" x="985" y="15" width="400" height="490" rx="14"/><text class="h" x="1185" y="48">ANA DÖNGÜ</text><text class="h" x="700" y="48">RAM</text>
+<rect class="b" x="45" y="75" width="340" height="95" rx="10"/><text class="t" x="215" y="115">Sürekli örnek · 10 Hz</text><text class="s" x="215" y="145">bütün sensörler, 32 byte</text>
+<rect class="b" x="45" y="215" width="340" height="95" rx="10"/><text class="t" x="215" y="255">İvme örneği · 100 Hz</text><text class="s" x="215" y="285">darbe var mı? (&gt; 500 mg sapma)</text>
+<rect class="p" x="45" y="370" width="340" height="110" rx="10"/><text class="t" x="215" y="410">Güç denetimi · 1 ms</text><text class="s" x="215" y="440">eşik altında 3 ms → kesinti</text><text class="s" x="215" y="465">örnekleme durur</text>
+<rect class="o" x="530" y="75" width="340" height="95" rx="10"/><text class="t" x="700" y="115">Ring buffer</text><text class="s" x="700" y="145">64 kayıt, kilitsiz (SPSC)</text>
+<rect class="o" x="530" y="215" width="340" height="95" rx="10"/><text class="t" x="700" y="255">Ön-tetik tamponu</text><text class="s" x="700" y="285">512 örnek (son 5,12 s)</text>
+<rect class="b" x="1015" y="75" width="340" height="235" rx="10"/><text class="t" x="1185" y="135">KKFS</text><text class="s" x="1185" y="168">CRC32 mühürle, sona ekle</text><text class="t" x="1185" y="222">SD adaptörü + sürücü</text><text class="s" x="1185" y="255">blok yaz, CRC16 ile denetle</text><text class="s" x="1185" y="283">→ microSD</text>
+<rect class="p" x="1015" y="370" width="340" height="110" rx="10"/><text class="t" x="1185" y="410">Kesinti işlemi</text><text class="s" x="1185" y="440">tamponu boşalt + “güç kaybı”</text><text class="s" x="1185" y="465">kaydı yaz, SD’yi bırak</text>
+<path class="w" d="M385,122 L528,122"/><path class="w" d="M870,122 L1013,122"/><path class="w" d="M385,262 L528,262"/><path class="w" d="M870,262 L1013,262"/>
+<text class="s" x="927" y="225">olay olunca</text><text class="s" x="927" y="248">200 + 200</text>
+<path class="w" style="stroke:#b42318" d="M385,425 L1013,425"/><text class="s" x="700" y="412">kesinti bayrağı (öncelikli)</text><path class="w" d="M1185,370 L1185,312"/>
+</svg></body></html>

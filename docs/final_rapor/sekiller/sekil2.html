@@ -1,0 +1,46 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#fff}</style></head><body>
+<svg width="1400" height="560" viewBox="0 0 1400 560" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker></defs>
+  <style>
+    .t{font-size:20px;font-weight:bold;fill:#0b2a4a;text-anchor:middle}
+    .s{font-size:16px;fill:#333;text-anchor:middle}
+    .l{font-size:17px;fill:#333}
+    .sb{fill:#e3edf8;stroke:#0b3d6e;stroke-width:2.5}
+    .seg{fill:#f4f7fb;stroke:#0b3d6e;stroke-width:2}
+    .act{fill:#fff4e5;stroke:#c26a00;stroke-width:3}
+    .old{fill:#eeeeee;stroke:#777;stroke-width:2}
+  </style>
+  <text class="l" x="20" y="34" style="font-weight:bold;font-size:20px">(a) Bellek yerleşimi: dairesel log</text>
+  <rect class="sb" x="20" y="55" width="190" height="90"/>
+  <text class="t" x="115" y="92">Sektör 0</text><text class="s" x="115" y="118">Süper blok</text>
+  <rect class="old" x="215" y="55" width="190" height="90"/>
+  <text class="t" x="310" y="92">Segment</text><text class="s" x="310" y="118">en eski (sıra 7)</text>
+  <rect class="seg" x="410" y="55" width="190" height="90"/>
+  <text class="t" x="505" y="92">Segment</text><text class="s" x="505" y="118">sıra 8 (dolu)</text>
+  <rect class="seg" x="605" y="55" width="190" height="90"/>
+  <text class="t" x="700" y="92">Segment</text><text class="s" x="700" y="118">sıra 9 (dolu)</text>
+  <rect class="act" x="800" y="55" width="190" height="90"/>
+  <text class="t" x="895" y="92">Segment</text><text class="s" x="895" y="118">sıra 10 (AÇIK)</text>
+  
+  <text class="l" x="1010" y="92">Son sektör: sonraki</text><text class="l" x="1010" y="118">segment başa sarar</text>
+  <path d="M895,150 C895,195 310,195 310,152" stroke="#c26a00" stroke-width="2.5" fill="none" marker-end="url(#a)" stroke-dasharray="8 6"/>
+  <text class="l" x="360" y="225" style="fill:#c26a00">Açık segment dolunca sıradaki sektör — yani EN ESKİ segment — silinip yeniden kullanılır</text>
+
+  <text class="l" x="20" y="275" style="font-weight:bold;font-size:20px">(b) Bir segmentin (4096 B) içi</text>
+  <rect class="sb" x="20" y="295" width="250" height="80"/>
+  <text class="t" x="145" y="330">Başlık · 32 B</text>
+  <text class="s" x="145" y="356">sıra, ilk zaman, CRC…</text>
+  <rect class="seg" x="275" y="295" width="150" height="80"/><text class="t" x="350" y="330">Kayıt 0</text><text class="s" x="350" y="356">32 B + CRC</text>
+  <rect class="seg" x="430" y="295" width="150" height="80"/><text class="t" x="505" y="330">Kayıt 1</text><text class="s" x="505" y="356">32 B + CRC</text>
+  <rect class="old" x="585" y="295" width="150" height="80"/><text class="t" x="660" y="330">Yarım</text><text class="s" x="660" y="356">CRC tutmaz → atla</text>
+  <rect class="seg" x="740" y="295" width="150" height="80"/><text class="t" x="815" y="330">Kayıt 3</text><text class="s" x="815" y="356">32 B + CRC</text>
+  <rect class="act" x="895" y="295" width="150" height="80"/><text class="t" x="970" y="330">0xFF…</text><text class="s" x="970" y="356">boş → yazma yeri</text>
+  <rect class="seg" x="1050" y="295" width="330" height="80" style="stroke-dasharray:6 5"/><text class="t" x="1215" y="342">··· toplam 127 kayıt</text>
+
+  <text class="l" x="20" y="430" style="font-weight:bold;font-size:20px">(c) Açılışta (mount) "en son nerede kalmıştım?"</text>
+  <text class="l" x="40" y="465">1. Süper bloğu doğrula (sihirli sayı, sürüm, CRC, boyut)</text>
+  <text class="l" x="40" y="493">2. En yeni segmenti ikili aramayla bul (en çok 14 başlık); tutarsızlık varsa bütün başlıkları tara</text>
+  <text class="l" x="40" y="521">3. En yeni segmentte ilk boş (0xFF) yuvayı bul; yarım kalmış (CRC'si tutmayan) yuvaları atla</text>
+  <text class="l" x="40" y="549">4. Sıra numarası, son geçerli kayıttan devam eder — RAM'deki hiçbir bilgiye güvenilmez</text>
+</svg></body></html>
+

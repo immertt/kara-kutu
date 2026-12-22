@@ -1,0 +1,90 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;background:#fff}</style></head><body>
+<svg width="1400" height="760" viewBox="0 0 1400 760" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#333"/></marker>
+  </defs>
+  <style>
+    .box{fill:#f4f7fb;stroke:#0b3d6e;stroke-width:2.5;rx:10}
+    .mcu{fill:#e3edf8;stroke:#0b3d6e;stroke-width:3.5}
+    .stor{fill:#fff4e5;stroke:#c26a00;stroke-width:2.5}
+    .pwr{fill:#fdecec;stroke:#b42318;stroke-width:2.5}
+    .t{font-size:22px;font-weight:bold;fill:#0b2a4a;text-anchor:middle}
+    .s{font-size:17px;fill:#333;text-anchor:middle}
+    .bus{font-size:16px;fill:#0b3d6e;font-weight:bold}
+    .ln{stroke:#333;stroke-width:2.2;fill:none;marker-end:url(#a)}
+    .dl{stroke:#c26a00;stroke-width:2.2;fill:none;stroke-dasharray:8 6;marker-end:url(#a)}
+  </style>
+
+  <!-- MCU -->
+  <rect class="mcu" x="500" y="230" width="400" height="290" rx="14"/>
+  <text class="t" x="700" y="275">STM32F407VG</text>
+  <text class="s" x="700" y="302">Cortex-M4F · 168 MHz · 1 MB flash · 192 KB RAM</text>
+  <line x1="530" y1="320" x2="870" y2="320" stroke="#0b3d6e" stroke-width="1.5"/>
+  <text class="s" x="700" y="350">TIM6 (1 kHz) → örnekleme, zamanlama</text>
+  <text class="s" x="700" y="378">Kesmeler → Ring buffer (64 kayıt)</text>
+  <text class="s" x="700" y="406">Ana döngü → KKFS (kendi dosya sistemi)</text>
+  <text class="s" x="700" y="434">Olay tamponu (512 ivme örneği) · CRC32</text>
+  <text class="s" x="700" y="462">DWT döngü sayacı (performans ölçümü)</text>
+  <text class="s" x="700" y="495" style="font-style:italic">ITM/SWO → hata ayıklama konsolu</text>
+
+  <!-- left sensors -->
+  <rect class="box" x="30" y="40" width="330" height="90" rx="10"/>
+  <text class="t" x="195" y="78">LIS3DSH ivmeölçer</text>
+  <text class="s" x="195" y="106">3 eksen, kart üzerinde</text>
+  <path class="ln" d="M360,85 C440,85 440,260 498,265"/>
+  <text class="bus" x="448" y="140">SPI1</text>
+
+  <rect class="box" x="30" y="170" width="330" height="90" rx="10"/>
+  <text class="t" x="195" y="208">SW-520D titreşim</text>
+  <text class="s" x="195" y="236">sarsıntı sayacı</text>
+  <path class="ln" d="M360,215 C430,215 430,320 498,320"/>
+  <text class="bus" x="372" y="296">EXTI12</text>
+
+  <rect class="box" x="30" y="300" width="330" height="90" rx="10"/>
+  <text class="t" x="195" y="338">HC-SR04 mesafe</text>
+  <text class="s" x="195" y="366">ultrasonik, 2–400 cm</text>
+  <path class="ln" d="M360,345 L498,375"/>
+  <text class="bus" x="368" y="400">TIM2 capture</text>
+
+  <rect class="box" x="30" y="430" width="330" height="90" rx="10"/>
+  <text class="t" x="195" y="468">LDR ışık sensörü</text>
+  <text class="s" x="195" y="496">gerilim bölücü</text>
+  <path class="ln" d="M360,475 L498,430"/>
+  <text class="bus" x="372" y="500">ADC1</text>
+
+  <!-- right top: I2C -->
+  <rect class="box" x="1040" y="40" width="330" height="90" rx="10"/>
+  <text class="t" x="1205" y="78">DS3231 RTC (+EEPROM)</text>
+  <text class="s" x="1205" y="106">pil destekli gerçek zaman</text>
+  <rect class="box" x="1040" y="170" width="330" height="90" rx="10"/>
+  <text class="t" x="1205" y="208">16×2 LCD (PCF8574)</text>
+  <text class="s" x="1205" y="236">durum ekranı · 5 V</text>
+  <path class="ln" d="M902,280 C980,280 970,85 1038,85" marker-start="url(#a)"/>
+  <path class="ln" d="M902,300 C990,300 980,215 1038,215"/>
+  <text class="bus" x="895" y="180">I2C3</text>
+
+  <rect class="box" x="1040" y="300" width="330" height="90" rx="10"/>
+  <text class="t" x="1205" y="338">Buzzer</text>
+  <text class="s" x="1205" y="366">uyarı sesi</text>
+  <path class="ln" d="M902,350 L1038,345"/>
+  <text class="bus" x="930" y="338">TIM3 PWM</text>
+
+  <!-- storage -->
+  <rect class="stor" x="1040" y="430" width="330" height="100" rx="10"/>
+  <text class="t" x="1205" y="468">microSD kart</text>
+  <text class="s" x="1205" y="496">KKFS, ham blok erişimi</text>
+  <text class="s" x="1205" y="520">8 MB’lık ayrılmış alan</text>
+  <path class="ln" style="stroke:#c26a00" d="M902,450 L1038,475"/>
+  <text class="bus" x="935" y="445" style="fill:#c26a00">SPI2</text>
+
+  <!-- power -->
+  <rect class="pwr" x="300" y="600" width="800" height="130" rx="12"/>
+  <text class="t" x="700" y="638">Güç kesintisi alt sistemi</text>
+  <text class="s" x="700" y="668">5V giriş → 1N5819 → 3 × 3300 µF → kart  ·  giriş → ½ bölücü → ADC2</text>
+  <text class="s" x="700" y="696">Eşik 3,6 V · 3 ms doğrulama · 3,7 V histerezis</text>
+  <text class="s" x="700" y="720">Kesinti anında tampon ve “güç kaybı” kaydı karta yazılır</text>
+  <path class="ln" d="M700,598 L700,522"/>
+  <text class="bus" x="712" y="570">ADC2 watchdog kesmesi</text>
+</svg></body></html>
+
+
