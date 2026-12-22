@@ -36,7 +36,8 @@ typedef struct {
 } rtc_zaman_t;
 
 int      i2c_hazirla(void);                          /* LCD + RTC hattını kilitliyse açar, I2C3'ü yeniden kurar; 0: hat sağlam */
-int      rtc_hazirla(void);                          /* 0: geçerli, 1: durmuştu (derleme zamanına kuruldu), 2: okunamadı */
+int      rtc_hazirla(void);                          /* 0: geçerli, 1: durmuştu (derleme zamanına kuruldu), 2: okunamadı,
+                                                       3: geri kalmıştı, derleme zamanına ileri alındı */
 uint32_t rtc_unix(void);                             /* 1970'ten beri saniye; 0: okunamadı */
 int      rtc_oku(rtc_zaman_t *z);                    /* 0: başarılı */
 int      rtc_sicaklik(int16_t *ceyrek_derece);       /* DS3231'in iç sıcaklığı, 0,25 °C birimi; 0: başarılı */

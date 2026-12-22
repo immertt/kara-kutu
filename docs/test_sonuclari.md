@@ -40,6 +40,10 @@
 | D19 | 2026-12-21 | **Güç tutma devresi** (3 × 3300 µF, röle, STM32 bağlı değil) | Ölçülen sığa **9.996–10.011 µF**; kesintide giriş 8 ms içinde 0 V, çıkış yavaş iniyor; diyot kaçağının algılamayı geciktirdiği bulundu, 1 kΩ ile giderildi |
 | **D4** | 2026-12-21 | **Gerçek elektrik kesintisi: kondansatörle yazılabilen süre** | Kart kesinti doğrulandıktan sonra **29 ve 31 ms** daha SD'ye yazabildi (26 ve 25 kayıt, hepsi sağlam). **Bulgu:** 3. kesintide I2C hattı kilitliyken güç kaybı kaydı yazılamadı → düzeltildi |
 | **T6** | 2026-12-22 | **Gerçek donanımda otomatik elektrik kesintisi** (Nano + röle, rastgele an, kart yazarken) | **171 / 171** kesintide güç kaybı kaydı yazıldı; 25.742 kayıtta **sıra boşluğu 0**, yarım/bozuk 0; her açılış başarılı. Hedef 500'ün 171'i yapıldı |
+| **T8** | 2026-12-22 | **Yıpranma dağılımı** (PC, 63 sektör, 50 tur) | Kesintisiz: her sektör **tam 50** silme (**fark 0**, ölçüt ≤ 1). 2.000 kesintiyle: 50–58, ortalama 52,3 |
+| **T9** | 2026-12-22 | **Çok tohumlu kesinti testi** (PC): 10 tohum × 3 model × 10.000 kesinti | **300.000 kesinti, 51,5 milyon onaylanmış kayıt, 0 ihlal**; toplam PC denetimi **318 / 318** |
+| **T7** | 2026-12-22 | **KKFS / FatFs karşılaştırması** (PC: model başına 100.000 kesinti; kart: gerçek hız) | Kayıt başına blok yazma: KKFS **1,08**, FatFs (her kayıtta `f_sync`) **2,02**. Yarım blokta KKFS **0** kayıp, FatFs 15 olay (biri bütün logu bozdu). Gerçek kartta kayıt başına ortalama **1,26 ms**'ye karşı **2,23 ms** |
+| **D20** | 2026-12-22 | **Son sürüm (v1.0) doğrulaması**, test modları kapalı | Döküm **707 / 707** CRC doğru, sıra boşluğu 0; olay 400 / 400 örnek; gerçek kesintiden sonra kendiliğinden açılıp kayda devam etti; RTC düzeltildi |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -1049,6 +1053,121 @@ Saatin ilk anda okunamadığı açılışlar: ~11 (121 kayıt bayraklı), hepsi 
 
 ---
 
+## T8 — Yıpranma dağılımı (G7)
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-22 |
+| **Kod** | `kkfs/test_pc/test_main.c`, `test_yipranma` |
+| **Yöntem** | 64 sektörlük benzetilmiş NOR flash, log 50 tur döndürülür. Silmeleri benzetim sayar (KKFS'nin kendi sayacına güvenilmez). İkinci koşuda rastgele anlarda 2.000 elektrik kesintisi |
+| **Ham kayıt** | `docs/test_kayitlari/T8_T9_2026-12-22.txt` |
+
+| Koşu | En az | Ortalama | En çok | Fark |
+|---|---|---|---|---|
+| Kesintisiz | 50 | 50,00 | 50 | **0** (ölçüt ≤ 1) |
+| 2.000 kesinti | 50 | 52,33 | 58 | 8 |
+
+**Notlar:** Kesintili koşuda fark, yarıda kalan segment açma işleminin aynı sektörde yeniden yapılmasından gelir; "fark ≤ 1" ölçütü
+**yalnızca kesintisiz çalışmada** sağlanır. **Bilinen sınır:** silme yarıda kalırsa eski segment başlığı da kaybolur ve başlıktaki
+`silme_sayisi` 1'den yeniden başlar (bu koşuda 63 sektörün 56'sında gerçek sayıdan farklı). Alan yalnızca istatistiktir, veri
+bütünlüğünü etkilemez. **SD kartta** fiziksel yıpranmayı kartın kendi denetleyicisi yönetir; bu sonuç KKFS'nin yazma düzenini gösterir.
+
+---
+
+## T9 — Çok tohumlu kesinti testi
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-22 |
+| **Soru** | T2/T11'deki "10.000 kesinti, 0 ihlal" sonucu tek bir rastgelelik başlangıcına (2026) mı özgü? |
+| **Yöntem** | Aynı test, 10 farklı tohumla: 1, 7, 42, 123, 999, 31337, 65537, 271828, 314159, 20261222. Komut: `kkfs_test.exe <bölüm> <tohum>` |
+| **Ham kayıt** | `docs/test_kayitlari/T8_T9_2026-12-22.txt` |
+
+| Model | Kesinti | Onaylanmış kayıt | İhlal (K1–K6) |
+|---|---|---|---|
+| NOR flash | 100.000 | 14.551.530 | **0** |
+| SD, blok atomik | 100.000 | 18.485.923 | **0** |
+| SD, yarım blok (önek) | 100.000 | 18.488.241 | **0** |
+| **Toplam** | **300.000** | **51.525.694** | **0** |
+
+---
+
+## T7 — KKFS ile FatFs karşılaştırması
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-22 |
+| **Soru** | Hazır FatFs varken neden kendi dosya sistemimiz? |
+| **Kod** | `karsilastirma/t7_fatfs.c`, `t7.bat`; FatFs **R0.12c** (STM32Cube F4 V1.28.3 içinden, değiştirilmedi), FAT32, 4 KB küme |
+| **Yöntem** | İki sistem de aynı sahte SD karta aynı 32 byte'lık kayıtları yazar. Kesinti, 0–399 blok yazma sonra rastgele anda. Açılınca son 200 kayıt, FatFs'te ayrıca her 10 kesintide bir bütün dosya denetlenir. Log boyu ikisinde de ~8 MB. 10 tohum × 10.000 kesinti |
+| **Ham kayıt** | `docs/test_kayitlari/T7_pc_2026-12-22.txt` |
+
+**Maliyet (kesintisiz, 100.000 kayıt)**
+
+| Sistem | Blok yazma / kayıt | Tek kayıtta en çok | "Yazıldı" dendiğinde kayıt kartta mı? |
+|---|---|---|---|
+| **KKFS** | **1,08** | 10 (segment açılışı) | Evet |
+| FatFs, her kayıtta `f_sync` | 2,02 | 5 | Evet |
+| FatFs, 10 kayıtta bir `f_sync` | 0,27 | 4 | Hayır, 10 kayda kadar bekler |
+| FatFs, `f_sync` yok | 0,06 | 4 | Hayır |
+
+**Kesinti (model başına 100.000 kesinti)**
+
+| Sistem | Blok atomik | Yarım blok (önek) | Blok çöp (en kötü) |
+|---|---|---|---|
+| **KKFS** | **0 kayıp** | **0 kayıp** | Son ~13 kayıt gider; log açılır, bozuk kayıt kabulü 0 |
+| FatFs, her kayıtta `f_sync` | 0 kayıp | 14 kesintide 4.178 kayıt kayıp; 1 kez dosya içeriği bozuk | 49.587 kez dosya/hacim açılamadı, 46.166 kez içerik bozuk: **log gitti** |
+| FatFs, 10 kayıtta bir | Kesintilerin %81'inde ortalama 8 kayıt kayıp | Ek olarak 14 kez kayıt durdu, 7 kez içerik bozuk | 37.520 / 34.269: log gitti |
+| FatFs, `f_sync` yok (10.000 kesinti) | Hepsi kayıp | Hepsi kayıp | Hepsi kayıp |
+
+**Nedeni:** FatFs her kayıtta veriyle birlikte **sabit yerdeki** dizin girdisini (dosya boyu) ve küme dolunca FAT tablosunu günceller. Dizin
+bloğu yarım kalırsa boy yanlış, FAT girdisi yarım kalırsa zincir yanlış yere gider; CRC olmadığı için FatFs bunu fark etmez. KKFS'te
+ayrıca güncellenen bir tablo yoktur: kesinti yalnızca o an yazılan bloğu etkiler ve CRC bozuk kaydı eler.
+
+**Dürüst sınırlar:** (1) Blok yazma **atomikse** her kayıtta `f_sync` yapan FatFs de kayıp vermez; KKFS'nin oradaki üstünlüğü yarı yarıya az
+yazmadır. (2) 10 kayıtta bir `f_sync`, son ~1 saniyeyi göze alan bir uygulamada KKFS'den **daha az** yazar. (3) Gerçek kartın yarım
+bloğu nasıl bıraktığı bilinmiyor; önek ve çöp modelleri varsayımdır. (4) FatFs genel amaçlıdır (bilgisayarda açılır, çok dosya); KKFS yalnızca
+sabit boyutlu kayıt tutar. (5) "Bozuk" ve "açılamadı" sayıları, her olaydan sonra hacim yeniden biçimlendirilerek toplanmıştır.
+
+**Bellek (ARM, `-Os`):** kod KKFS (adaptör, kayıt ve CRC dahil) **2,2 KB**, FatFs **7,6 KB** (`ff.c`, kullanılmayan işlevler dahil, bağlayıcı bir
+kısmını atabilir). RAM (kartta ölçüldü): KKFS **616**, FatFs **1.112** byte.
+
+**Gerçek kartta hız** (2026-12-22, uygulama v0.9, `uygulama/t7_hiz.c`, `-O0`, SPI 10,5 MHz; aynı sürücü, aynı 8 MB'lık alan, sistem başına 3.000 kayıt, FatFs'te FAT16 / 1 KB küme; ham kayıt `docs/test_kayitlari/T7_kart_2026-12-22.txt`). Tur 1 / tur 2:
+
+| Sistem | Ortalama (µs) | En az (µs) | En çok (ms) | Kayıt / s | Blok / kayıt |
+|---|---|---|---|---|---|
+| **KKFS** | **1.264 / 1.255** | 857 | 30,4 / 23,9 | **791 / 796** | 1,07 |
+| FatFs, her kayıtta `f_sync` | 2.228 / 2.228 | 1.865 | 27,1 / 27,8 | 448 / 448 | 2,03 |
+| FatFs, 10 kayıtta bir | 394 / 401 | 7 | 8,7 / 26,7 | 2.538 / 2.493 | 0,28 |
+| FatFs, `f_sync` yok | 68 / 69 | 7 | 1,6 / 5,1 | 14.705 / 14.492 | 0,06 |
+
+Yazılan 3.000 kaydın 3.000'i her koşuda doğru geri okundu. Aynı kalıcılık güvencesinde (çağrı dönünce kayıt kartta) KKFS **1,8 kat** hızlıdır;
+nedeni yarı yarıya az blok yazmasıdır. En uzun süreler iki sistemde de benzerdir (~24–30 ms, KKFS'te segment açılışı ve kartın kendi meşguliyeti).
+Kayıt hızı ihtiyacı saniyede 10 (olayda 100) olduğundan hepsi yeterlidir: seçim nedeni hız değil, kesinti dayanıklılığıdır.
+
+---
+
+## D20 — Son sürüm (v1.0) doğrulaması
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-22 |
+| **Kod** | uygulama v1.0: `T6_TESTI`, `TUTMA_OLCUMU`, `T7_HIZ` = 0 |
+| **Ham kayıt** | `docs/test_kayitlari/D20_v1.0_2026-12-22.txt` (+ `.csv`, `.png`, `_olay.png`) |
+
+| Denetim | Sonuç |
+|---|---|
+| Buton dökümü (`dokum_coz.py`) | **707 / 707** satır CRC doğru, sıra 49119–49825, boşluk 0 |
+| Olay kaydı (karta vurma) | 400 / 400 örnek, tetikten 2,00 s önce ve 1,99 s sonra, aralık 10 ms, ezilen 0 |
+| Örnekleme (40 s) | Kayıp 0, tampon en çok 1 / 64, tik en uzun 1.002 µs, SD hatası 0 |
+| Ekleme süresi (799 kayıt) | ortalama 1,32 ms, en çok 13,7 ms |
+| RTC | Geri kaldığı anlaşıldı, derleme zamanına ileri alındı (kalan sapma: derleme ile ilk açılış arası) |
+| Gerçek kesinti (Nano `k`, 1 kez) | 4 s sonra kendiliğinden açıldı, kayıt sürdü (LCD'de 50355 → 50365 …; gözlem, dökümü alınmadı) |
+
+**Not:** Dökümde mesafe 306 sürekli kaydın yalnızca 16'sında geçerli: algılayıcının önünde menzil içinde engel olmadığında "geçersiz" bayrağı konur.
+
+---
+
 ## Geçerlilik sınırları (dürüstçe belirtilmesi gerekenler)
 
 | Sınır | Etkisi / plan |
@@ -1065,9 +1184,3 @@ Saatin ilk anda okunamadığı açılışlar: ~11 (121 kayıt bayraklı), hepsi 
 
 | # | Kayıt | Hafta |
 |---|---|---|
-| D2 | W25Q gerçek silme / yazma süreleri (DWT) | H4–H5 |
-| D3 | Mount süresi (gerçek W25Q, dolu flash) | H5 |
-| T6 | Gerçek donanımda otomatik elektrik kesme testi (Arduino + röle) | H6 |
-| T7 | Yazma hızı: KKFS vs LittleFS vs FatFs | H6 |
-| T8 | Yıpranma dağılımı (`silme_sayisi` histogramı) | H6 |
-| T9 | Farklı tohumlarla çoklu 10.000 kesinti koşusu | H6 |

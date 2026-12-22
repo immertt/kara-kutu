@@ -1415,11 +1415,69 @@ static void test_sd_kurtarma(sd_yirtik_t model, const char *ad)
     sd_sim_yok_et(&sd);
 }
 
+/* ------------------------------------------------------------------ */
+/* YIPRANMA DAĞILIMI (T8, gereksinim G7): sektörler eşit mi siliniyor?
+ * İki sayı karşılaştırılır: simülatörün saydığı GERÇEK silme ve KKFS'nin segment başlığında tuttuğu sayı. */
+static void test_yipranma(uint32_t kesinti_sayisi)
+{
+    enum { SEKTOR = 64, TUR = 50 };
+    flash_sim_t sim;
+    const kk_flash_t *f = &sim.flash;
+    kkfs_t fs;
+    kk_kayit_t k;
+    uint32_t rng = 4242, en_az = 0xFFFFFFFFu, en_cok = 0, toplam = 0, fark_dag[5] = { 0 }, eksik = 0, basliksiz = 0;
+    uint32_t kesilen = 0, yazilan = 0;
+
+    flash_sim_olustur(&sim, SEKTOR, 91);
+    KONTROL(kkfs_format(f, T_FMT) == KK_OK && kkfs_mount(&fs, f) == KK_OK);
+    while (fs.segment_sira < (SEKTOR - 1u) * TUR) {
+        if (kesilen < kesinti_sayisi && sim.butce < 0) {
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            flash_sim_kes(&sim, (int32_t)(rng % 10000u));
+        }
+        memset(&k, 0, sizeof(k));
+        k.tip = KK_TIP_ORNEK;
+        k.zaman_s = ++yazilan;
+        if (kkfs_ekle(&fs, &k) != KK_OK) {
+            kesilen++;
+            flash_sim_elektrik_ver(&sim);
+            if (kkfs_mount(&fs, f) != KK_OK) { KONTROL(0); break; }
+        }
+    }
+    for (uint32_t s = 1; s < SEKTOR; s++) {
+        uint32_t g = sim.silme_sayisi[s];
+        toplam += g;
+        if (g < en_az)  en_az = g;
+        if (g > en_cok) en_cok = g;
+    }
+    for (uint32_t s = 1; s < SEKTOR; s++) {
+        uint32_t g = sim.silme_sayisi[s];
+        kkfs_segment_baslik_t b = t_baslik_oku(f, s);
+        fark_dag[g - en_az > 4u ? 4u : g - en_az]++;
+        if (b.sihir != KKFS_SIHIR) basliksiz++;
+        else if (b.silme_sayisi != g) eksik++;
+    }
+    printf("  %lu kesinti, 63 sektor, %d tur: silme en az %lu, ortalama %.2f, en cok %lu (fark %lu)\n",
+           (unsigned long)kesilen, TUR, (unsigned long)en_az, toplam / (double)(SEKTOR - 1), (unsigned long)en_cok,
+           (unsigned long)(en_cok - en_az));
+    printf("    en azdan fark -> sektor sayisi: 0:%lu 1:%lu 2:%lu 3:%lu 4+:%lu | basliktaki sayi gercekten farkli: %lu, basliksiz: %lu\n",
+           (unsigned long)fark_dag[0], (unsigned long)fark_dag[1], (unsigned long)fark_dag[2], (unsigned long)fark_dag[3],
+           (unsigned long)fark_dag[4], (unsigned long)eksik, (unsigned long)basliksiz);
+    KONTROL(sim.silme_sayisi[0] == 1);                /* süper blok yalnızca formatta silinir */
+    if (kesinti_sayisi == 0) {
+        KONTROL(en_cok - en_az <= 1u);                /* G7 ölçütü */
+        KONTROL(eksik == 0 && basliksiz == 0);
+    }
+    flash_sim_yok_et(&sim);
+}
+
 /* Bölümler birbirinden bağımsızdır. Argümansız: hepsi sırayla (resmi koşu).
- * "kkfs_test.exe 3" gibi: yalnızca o bölüm; 1..5 ayrı süreçlerde aynı anda çalıştırılabilir. */
+ * "kkfs_test.exe 3" gibi: yalnızca o bölüm; 1..5 ayrı süreçlerde aynı anda çalıştırılabilir.
+ * İkinci argüman kesinti testlerinin rastgelelik başlangıcıdır (tohum), verilmezse 2026 (T9: farklı tohumlar). */
 int main(int argc, char **argv)
 {
     int bolum = argc > 1 ? atoi(argv[1]) : 0;
+    uint32_t tohum = argc > 2 ? (uint32_t)atoi(argv[2]) : 2026u;
     printf("=== KKFS PC testleri ===\n");
     if (bolum == 0 || bolum == 1) {
         test_crc();
@@ -1440,11 +1498,14 @@ int main(int argc, char **argv)
         printf("[SD hatasindan kurtarma (T15)]\n");
         test_sd_kurtarma(SD_YIRTIK_ATOMIK, "atomik");
         test_sd_kurtarma(SD_YIRTIK_ONEK, "onek");
+        printf("[Yipranma dagilimi (T8)]\n");
+        test_yipranma(0);
+        test_yipranma(2000);
     }
-    if (bolum == 0 || bolum == 2) test_rastgele_kesinti(10000u, 2026u);
-    if (bolum == 0 || bolum == 3) test_sd_atomik(10000u, 2026u);
-    if (bolum == 0 || bolum == 4) test_sd_onek(10000u, 2026u);
-    if (bolum == 0 || bolum == 5) test_sd_cop(10000u, 2026u);
+    if (bolum == 0 || bolum == 2) test_rastgele_kesinti(10000u, tohum);
+    if (bolum == 0 || bolum == 3) test_sd_atomik(10000u, tohum);
+    if (bolum == 0 || bolum == 4) test_sd_onek(10000u, tohum);
+    if (bolum == 0 || bolum == 5) test_sd_cop(10000u, tohum);
 
     printf("\nSONUC: %u kontrol gecti, %u kontrol kaldi\n", gecen, kalan);
     return kalan == 0 ? 0 : 1;

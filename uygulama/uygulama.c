@@ -32,6 +32,7 @@
 #include "ringbuf.h"
 #include "olay.h"
 #include "t6_rapor.h"
+#include "t7_hiz.h"
 
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim6;
@@ -52,11 +53,16 @@ extern TIM_HandleTypeDef htim6;
 
 /* D4: 1 iken kart, güç kaybı kaydından sonra ölene kadar deneme kaydı yazar. Son yazılabilen kaydın süresi,
  * kondansatörlerin SD'yi ne kadar yaşattığını verir. Ölçüm bitince 0 yapılacak. */
-#define TUTMA_OLCUMU          1
+#define TUTMA_OLCUMU          0
 
 /* T6: otomatik kesinti testi. Açılış kaydına test bilgisi yazılır (t6_rapor.h), açılışta bip çalmaz.
  * Kart CubeIDE'den (debugger ile) başlatılırsa karttaki kayıtlardan sonuç raporunu yazar. Test bitince 0 yapılacak. */
-#define T6_TESTI              1
+#define T6_TESTI              0
+
+/* T7: KKFS ile FatFs'in gerçek karttaki yazma hızı. Yalnızca debugger ile başlatılınca, kayıt başlamadan önce
+ * bir kez çalışır (~1 dakika). Kartın sonundaki 8 MB'ı kullanır; kara kutunun kayıtlarına dokunmaz. Bitince 0. */
+#define T7_HIZ                0
+#define T7_ALAN_SONDAN        16384ul    /* KKFS alanının bittiği yer = kartın sonundan 8 MB geri */
 
 #define SD_DENEME_MS          1000u      /* SD hatasında yeniden bağlanma denemeleri arası */
 
@@ -318,10 +324,12 @@ static int kkfs_ac(int format_izni)
 }
 
 /* Program CubeIDE'nin debugger'ıyla mı çalışıyor? (elektrik kesilince sıfırlanır) */
+#if T6_TESTI || T7_HIZ
 static int debugger_var(void)
 {
   return (CoreDebug->DHCSR & CoreDebug_DHCSR_C_DEBUGEN_Msk) != 0;
 }
+#endif
 
 /* KKFS'ye en son yazılan kaydın zamanı (RTC okunamazsa zaman oradan sürsün, geriye gitmesin). 0: yok */
 static uint32_t son_kayit_zamani(void)
@@ -391,9 +399,14 @@ static void kaydi_baslat(void)
   printf("Kayit basladi (%u ms periyot)\n", ORNEK_PERIYOT_MS);
 }
 
+#if T7_HIZ
+_Static_assert(KKFS_SD_ALAN_SONDAN >= KKFS_SD_SEKTOR * 8u + T7_ALAN_SONDAN, "T7 alani KKFS alaniyla cakisiyor");
+static uint32_t dwt_saat(void) { return DWT->CYCCNT; }
+#endif
+
 void uygulama_baslat(void)
 {
-  printf("\n=== Kara Kutu v0.8 (T6: otomatik kesinti testi) ===\n");
+  printf("\n=== Kara Kutu v1.0 ===\n");
 
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;   /* DWT döngü sayacı: µs ölçümleri için */
   DWT->CYCCNT = 0;
@@ -406,17 +419,24 @@ void uygulama_baslat(void)
   i2c_hazirla();                                    /* LCD + RTC hattı kilitli kaldıysa aç */
   printf("Ivmeolcer WHO_AM_I = 0x%02X (beklenen 0x3F)\n", ivme_baslat());
   int rtc = rtc_hazirla();
-  rtc_gecersiz = (rtc != 0);
-  printf("RTC %s\n", rtc == 0 ? "gecerli" : rtc == 1 ? "gecersizdi -> derleme zamanina kuruldu" : "OKUNAMADI");
+  rtc_gecersiz = (rtc == 1 || rtc == 2);
+  printf("RTC %s\n", rtc == 0 ? "gecerli" : rtc == 1 ? "gecersizdi -> derleme zamanina kuruldu" :
+         rtc == 3 ? "geri kalmisti -> derleme zamanina ileri alindi" : "OKUNAMADI");
   int16_t s;
   if (rtc_sicaklik(&s) == 0) sicaklik = s;
 
   lcd_baslat();
-  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v0.8  ");
+  lcd_imlec(0, 0); lcd_yaz("Kara Kutu v1.0  ");
   lcd_imlec(0, 1); lcd_yaz("SD aciliyor...");
   guc_baslat();
 
   kkfs_hazir = (uint8_t)kkfs_ac(buton_basili());
+#if T7_HIZ
+  if (kkfs_hazir && debugger_var())
+  {
+    t7_hiz(&sd_kart, sd_kart.blok_sayisi - T7_ALAN_SONDAN, T7_ALAN_SONDAN, dwt_saat, SystemCoreClock / 1000000u);
+  }
+#endif
   if (kkfs_hazir)
   {
     kaydi_baslat();

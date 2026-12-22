@@ -180,37 +180,52 @@ int i2c_hazirla(void)
 static uint8_t bcd2bin(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 static uint8_t bin2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
 
-/* RTC'yi bu kodun derlendiği tarih/saate ayarlar */
-static void rtc_derleme_zamanina_kur(void)
+/* Bu kodun derlendiği tarih/saat */
+static void derleme_zamani(rtc_zaman_t *z)
 {
   static const char aylar[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
   const char *d = __DATE__;                 /* örnek: "Oct 18 2026" */
   const char *t = __TIME__;                 /* örnek: "14:05:33"    */
   char m[4] = { d[0], d[1], d[2], 0 };
 
-  uint8_t ay   = (uint8_t)((strstr(aylar, m) - aylar) / 3 + 1);
-  uint8_t gun  = (d[4] == ' ' ? 0 : d[4] - '0') * 10 + (d[5] - '0');
-  uint8_t yil  = (d[9] - '0') * 10 + (d[10] - '0');
-  uint8_t sa   = (t[0] - '0') * 10 + (t[1] - '0');
-  uint8_t dk   = (t[3] - '0') * 10 + (t[4] - '0');
-  uint8_t sn   = (t[6] - '0') * 10 + (t[7] - '0');
-
-  /* 0x00..0x06: sn, dk, saat, gün adı, gün, ay, yıl */
-  uint8_t buf[7] = { bin2bcd(sn), bin2bcd(dk), bin2bcd(sa), 1, bin2bcd(gun), bin2bcd(ay), bin2bcd(yil) };
-  HAL_I2C_Mem_Write(&hi2c3, DS3231_ADRES, 0x00, I2C_MEMADD_SIZE_8BIT, buf, 7, 10);
+  z->ay     = (uint8_t)((strstr(aylar, m) - aylar) / 3 + 1);
+  z->gun    = (uint8_t)((d[4] == ' ' ? 0 : d[4] - '0') * 10 + (d[5] - '0'));
+  z->yil    = (uint8_t)((d[9] - '0') * 10 + (d[10] - '0'));
+  z->saat   = (uint8_t)((t[0] - '0') * 10 + (t[1] - '0'));
+  z->dakika = (uint8_t)((t[3] - '0') * 10 + (t[4] - '0'));
+  z->saniye = (uint8_t)((t[6] - '0') * 10 + (t[7] - '0'));
 }
+
+static int rtc_kur(const rtc_zaman_t *z)
+{
+  /* 0x00..0x06: sn, dk, saat, gün adı, gün, ay, yıl */
+  uint8_t buf[7] = { bin2bcd(z->saniye), bin2bcd(z->dakika), bin2bcd(z->saat), 1,
+                     bin2bcd(z->gun), bin2bcd(z->ay), bin2bcd(z->yil) };
+  return HAL_I2C_Mem_Write(&hi2c3, DS3231_ADRES, 0x00, I2C_MEMADD_SIZE_8BIT, buf, 7, 10) == HAL_OK ? 0 : -1;
+}
+
+static uint32_t unix_yap(const rtc_zaman_t *z);
 
 int rtc_hazirla(void)
 {
+  rtc_zaman_t derleme;
   uint8_t durum = 0;                        /* durum register'ı 0x0F, bit 7 = OSF (saat durmuştu) */
   if (HAL_I2C_Mem_Read(&hi2c3, DS3231_ADRES, 0x0F, I2C_MEMADD_SIZE_8BIT, &durum, 1, 10) != HAL_OK) return 2;
+  derleme_zamani(&derleme);
   if (durum & 0x80)
   {
-    rtc_derleme_zamanina_kur();
+    if (rtc_kur(&derleme) != 0) return 2;
     durum &= ~0x80;                         /* OSF bitini temizle */
     HAL_I2C_Mem_Write(&hi2c3, DS3231_ADRES, 0x0F, I2C_MEMADD_SIZE_8BIT, &durum, 1, 10);
     return 1;
   }
+
+  /* Saat, kodun derlendiği andan geride olamaz: gerideyse İLERİ alınır (asla geri alınmaz: kayıt zamanları artmalı) */
+  uint32_t simdi = rtc_unix();
+  if (simdi == 0) return 2;
+  uint32_t sinir = unix_yap(&derleme) - 30u;
+  if (simdi < sinir && (simdi = rtc_unix()) != 0 && simdi < sinir)       /* tek bir hatalı okumaya güvenme */
+    return rtc_kur(&derleme) == 0 ? 3 : 2;
   return 0;
 }
 
@@ -228,18 +243,22 @@ int rtc_oku(rtc_zaman_t *z)
 }
 
 /* 2000-2099 yılları için doğrudur (bu aralıkta her 4 yılda bir artık yıl var) */
-uint32_t rtc_unix(void)
+static uint32_t unix_yap(const rtc_zaman_t *z)
 {
   static const uint16_t ay_basi[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
-  rtc_zaman_t z;
-  if (rtc_oku(&z) != 0) return 0;
-  if (z.ay < 1 || z.ay > 12 || z.gun < 1 || z.gun > 31) return 0;
+  if (z->ay < 1 || z->ay > 12 || z->gun < 1 || z->gun > 31) return 0;
 
-  uint32_t yil = 2000u + z.yil;
+  uint32_t yil = 2000u + z->yil;
   uint32_t gunler = (yil - 1970u) * 365u + (yil - 1969u) / 4u;  /* önceki yıllar + artık günler */
-  gunler += ay_basi[z.ay - 1] + (z.gun - 1u);                    /* bu yıl içinde geçen günler   */
-  if (z.ay > 2 && (yil % 4u) == 0) gunler++;                     /* bu yıl artıksa 29 Şubat       */
-  return gunler * 86400u + z.saat * 3600u + z.dakika * 60u + z.saniye;
+  gunler += ay_basi[z->ay - 1] + (z->gun - 1u);                    /* bu yıl içinde geçen günler   */
+  if (z->ay > 2 && (yil % 4u) == 0) gunler++;                     /* bu yıl artıksa 29 Şubat       */
+  return gunler * 86400u + z->saat * 3600u + z->dakika * 60u + z->saniye;
+}
+
+uint32_t rtc_unix(void)
+{
+  rtc_zaman_t z;
+  return rtc_oku(&z) == 0 ? unix_yap(&z) : 0;
 }
 
 int rtc_sicaklik(int16_t *ceyrek_derece)

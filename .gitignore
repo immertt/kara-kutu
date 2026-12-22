@@ -8,6 +8,7 @@ STM32CubeIDE_2.2.0/
 **/Debug/
 **/Release/
 kkfs/build/
+karsilastirma/build/
 *.o
 *.d
 *.elf

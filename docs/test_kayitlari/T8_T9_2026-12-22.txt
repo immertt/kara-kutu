@@ -1,0 +1,240 @@
+T8 + T9 - PC testleri, 2026-12-22 (GCC, -O1). Komut: kkfs_test.exe <bolum> <tohum>
+
+[Yipranma dagilimi (T8)]
+  0 kesinti, 63 sektor, 50 tur: silme en az 50, ortalama 50.00, en cok 50 (fark 0)
+    en azdan fark -> sektor sayisi: 0:63 1:0 2:0 3:0 4+:0 | basliktaki sayi gercekten farkli: 0, basliksiz: 0
+  2000 kesinti, 63 sektor, 50 tur: silme en az 50, ortalama 52.33, en cok 58 (fark 8)
+    en azdan fark -> sektor sayisi: 0:7 1:13 2:16 3:13 4+:14 | basliktaki sayi gercekten farkli: 56, basliksiz: 0
+
+SONUC: 294 kontrol gecti, 0 kontrol kaldi
+T9: bolum 2 = NOR flash, 3 = SD atomik, 4 = SD onek (yarim blok)
+
+[Rastgele kesinti: 10000 tur, tohum 1]
+  10000 kesinti, 1456146 kayit onaylandi, 11540 segment acildi, 11766 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9859 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 1]
+  10000 kesinti, 1856895 kayit onaylandi, 14659 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9890 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2005885 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 1]
+  10000 kesinti, 1857094 kayit onaylandi, 14662 segment acildi, 724 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9876 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2005885 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 7]
+  10000 kesinti, 1444507 kayit onaylandi, 11448 segment acildi, 11801 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9856 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 7]
+  10000 kesinti, 1844387 kayit onaylandi, 14561 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9879 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1992338 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 7]
+  10000 kesinti, 1844626 kayit onaylandi, 14564 segment acildi, 721 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9854 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1992338 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 42]
+  10000 kesinti, 1446872 kayit onaylandi, 11467 segment acildi, 11789 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9872 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 42]
+  10000 kesinti, 1850547 kayit onaylandi, 14609 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9879 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1998859 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 42]
+  10000 kesinti, 1850793 kayit onaylandi, 14613 segment acildi, 660 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9880 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1998859 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 123]
+  10000 kesinti, 1464871 kayit onaylandi, 11609 segment acildi, 11746 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9868 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 123]
+  10000 kesinti, 1856020 kayit onaylandi, 14652 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9884 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2004920 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 123]
+  10000 kesinti, 1856387 kayit onaylandi, 14657 segment acildi, 681 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9887 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2004920 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 999]
+  10000 kesinti, 1449451 kayit onaylandi, 11487 segment acildi, 11686 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9872 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 999]
+  10000 kesinti, 1854668 kayit onaylandi, 14642 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9893 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2003247 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 999]
+  10000 kesinti, 1854780 kayit onaylandi, 14645 segment acildi, 634 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9880 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2003247 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 31337]
+  10000 kesinti, 1455161 kayit onaylandi, 11532 segment acildi, 11737 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9867 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 31337]
+  10000 kesinti, 1837089 kayit onaylandi, 14503 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9893 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1984470 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 31337]
+  10000 kesinti, 1837286 kayit onaylandi, 14506 segment acildi, 675 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9880 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1984470 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 65537]
+  10000 kesinti, 1461635 kayit onaylandi, 11583 segment acildi, 11709 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9860 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 65537]
+  10000 kesinti, 1825483 kayit onaylandi, 14411 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9871 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1971969 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 65537]
+  10000 kesinti, 1825671 kayit onaylandi, 14414 segment acildi, 640 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9864 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1971969 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 271828]
+  10000 kesinti, 1455442 kayit onaylandi, 11534 segment acildi, 11809 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9872 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 271828]
+  10000 kesinti, 1832511 kayit onaylandi, 14468 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9874 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1979381 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 271828]
+  10000 kesinti, 1832720 kayit onaylandi, 14470 segment acildi, 676 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9882 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  1979381 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 314159]
+  10000 kesinti, 1460078 kayit onaylandi, 11571 segment acildi, 11803 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9862 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 314159]
+  10000 kesinti, 1851682 kayit onaylandi, 14618 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9880 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2000205 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 314159]
+  10000 kesinti, 1851902 kayit onaylandi, 14622 segment acildi, 686 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9870 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2000205 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
+
+[Rastgele kesinti: 10000 tur, tohum 20261222]
+  10000 kesinti, 1457367 kayit onaylandi, 11549 segment acildi, 11690 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9860 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+
+SONUC: 6 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (atomik): 10000 tur, tohum 20261222]
+  10000 kesinti, 1876641 kayit onaylandi, 14814 segment acildi, 0 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9861 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2027123 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 8 kontrol gecti, 0 kontrol kaldi
+
+[SD kesinti (onek): 10000 tur, tohum 20261222]
+  10000 kesinti, 1876982 kayit onaylandi, 14818 segment acildi, 680 yarim kayit atlandi
+  ihlaller: K1=0 K2=0 K3=0 K4=0 K5=0 K6=0
+  hizli mount: 9891 / 10000 acilista ikili arama yetti, ortalama 4.5, en cok 6 baslik okundu
+  2027123 blok yazildi, 10000 blok kesinti aninda yarim kaldi
+
+SONUC: 7 kontrol gecti, 0 kontrol kaldi
