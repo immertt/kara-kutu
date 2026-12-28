@@ -37,13 +37,14 @@
 | D18a | 2026-12-21 | v0.6'nın kartta ilk denemesi | **Başarısız:** kart başladı ama her okuma reddedildi (53 s, 0 kayıt). Sebep v0.6'daki CRC16 denetiminin eksikliği (CMD59 yok) → T16 |
 | T16 | 2026-12-21 | **SD sürücüsü SPI düzeyinde kart taklidiyle** (PC), CMD59 + CRC7 + CRC16 iki yönde | Eski sürücü hatayı yeniden üretti (okuma 0 / 200), yeni sürücü **200 / 200**; gürültülü hatta 5.000 yaz + oku'da **sessiz bozulma 596 → 0** |
 | D18 | 2026-12-21 | **A3 + SD kurtarma gerçek kartta** (v0.6.1): 3 olay, SD hattı ~10 s koparıldı, döküm | 3 / 3 olay kaydedildi (1.074 örnek, hepsi 10 ms aralıklı, tekrar yok); SD kendiliğinden kurtarıldı; döküm **1.577 / 1.577 CRC doğru, sıra boşluğu 0**; kayıp yalnızca tamponu aşan 37 örnek |
-| D19 | 2026-12-21 | **Güç tutma devresi** (3 × 3300 µF, röle, STM32 bağlı değil) | Ölçülen sığa **9.996–10.011 µF**; kesintide giriş 8 ms içinde 0 V, çıkış yavaş iniyor; diyot kaçağının algılamayı geciktirdiği bulundu, 1 kΩ ile giderildi |
+| D19 | 2026-12-21 | **Güç tutma devresi** (3 × 3300 µF, röle, STM32 bağlı değil) | Ölçülen sığa **9.985–10.011 µF**; kesintide giriş 8 ms içinde 0 V, çıkış yavaş iniyor; diyot kaçağının algılamayı geciktirdiği bulundu, 1 kΩ ile giderildi |
 | **D4** | 2026-12-21 | **Gerçek elektrik kesintisi: kondansatörle yazılabilen süre** | Kart kesinti doğrulandıktan sonra **29 ve 31 ms** daha SD'ye yazabildi (26 ve 25 kayıt, hepsi sağlam). **Bulgu:** 3. kesintide I2C hattı kilitliyken güç kaybı kaydı yazılamadı → düzeltildi |
 | **T6** | 2026-12-22 | **Gerçek donanımda otomatik elektrik kesintisi** (Nano + röle, rastgele an, kart yazarken) | **171 / 171** kesintide güç kaybı kaydı yazıldı; 25.742 kayıtta **sıra boşluğu 0**, yarım/bozuk 0; her açılış başarılı. Hedef 500'ün 171'i yapıldı |
 | **T8** | 2026-12-22 | **Yıpranma dağılımı** (PC, 63 sektör, 50 tur) | Kesintisiz: her sektör **tam 50** silme (**fark 0**, ölçüt ≤ 1). 2.000 kesintiyle: 50–58, ortalama 52,3 |
 | **T9** | 2026-12-22 | **Çok tohumlu kesinti testi** (PC): 10 tohum × 3 model × 10.000 kesinti | **300.000 kesinti, 51,5 milyon onaylanmış kayıt, 0 ihlal**; toplam PC denetimi **318 / 318** |
 | **T7** | 2026-12-22 | **KKFS / FatFs karşılaştırması** (PC: model başına 100.000 kesinti; kart: gerçek hız) | Kayıt başına blok yazma: KKFS **1,08**, FatFs (her kayıtta `f_sync`) **2,02**. Yarım blokta KKFS **0** kayıp, FatFs 15 olay (biri bütün logu bozdu). Gerçek kartta kayıt başına ortalama **1,26 ms**'ye karşı **2,23 ms** |
 | **D20** | 2026-12-22 | **Son sürüm (v1.0) doğrulaması**, test modları kapalı | Döküm **707 / 707** CRC doğru, sıra boşluğu 0; olay 400 / 400 örnek; gerçek kesintiden sonra kendiliğinden açılıp kayda devam etti; RTC düzeltildi |
+| **T17** | 2026-12-28 | **En kötü SD modelinde kesinti başına kayıp** (PC, 10 tohum × 10.000 kesinti) | Kayıplı kesintide ortalama **8,8**, en çok **126** kayıt; 15'ten fazla kayıp kesintilerin %0,7'sinde. Bozuk kayıt kabulü 0. Eski "en fazla 15" ifadesi düzeltildi |
 | T10 | 2026-10-24 | Güç kesintisi algılama (ADC watchdog + 3 ms doğrulama + histerezis) | Sakin durumda **0 yanlış alarm**; 2 kasıtlı kesintinin **2'si** algılandı |
 
 ---
@@ -503,7 +504,8 @@ SD standardı, yazılırken elektriği kesilen bir bloğun ne olacağını **gar
 
 **Yorum:**
 - **Önek modelinde bile kayıp yok:** Adaptör bir bloğu yeniden yazarken eski kayıtları **aynı byte'larla** yazar; blok yarım kalsa da bu byte'lar değişmez.
-- **Çöp modelinde:** Yarım kalan bloktaki önceden onaylanmış kayıtlar kaybolur (en fazla 15 kayıt ≈ 10 Hz'de 1,5 s). Ancak **K3 = 0:**
+- **Çöp modelinde:** Yarım kalan bloktaki önceden onaylanmış kayıtlar kaybolur (çoğunlukla en fazla 15 kayıt ≈ 10 Hz'de 1,5 s;
+  **düzeltme, 2026-12-28:** nadiren **126 kayda** kadar, bkz. T17). Ancak **K3 = 0:**
   hiçbir bozuk kayıt geçerli kabul edilmemiştir (CRC), **K1 = 0:** sistem her seferinde açılmıştır. En kötü durumda bile sonuç
   **"yanlış veri" değil, "eksik veri"dir.**
 - **Önlem (çok katmanlı koruma):** Çöp modelindeki kayıp, ancak elektrik bir SD yazmasının **ortasında** kesilirse oluşur. Güç kesintisi
@@ -1115,10 +1117,13 @@ bütünlüğünü etkilemez. **SD kartta** fiziksel yıpranmayı kartın kendi d
 
 | Sistem | Blok atomik | Yarım blok (önek) | Blok çöp (en kötü) |
 |---|---|---|---|
-| **KKFS** | **0 kayıp** | **0 kayıp** | Son ~13 kayıt gider; log açılır, bozuk kayıt kabulü 0 |
+| **KKFS** | **0 kayıp** | **0 kayıp** | Kayıplı kesintide ortalama ~9, en çok 126 kayıt gider (T17); log açılır, bozuk kayıt kabulü 0 |
 | FatFs, her kayıtta `f_sync` | 0 kayıp | 14 kesintide 4.178 kayıt kayıp; 1 kez dosya içeriği bozuk | 49.587 kez dosya/hacim açılamadı, 46.166 kez içerik bozuk: **log gitti** |
 | FatFs, 10 kayıtta bir | Kesintilerin %81'inde ortalama 8 kayıt kayıp | Ek olarak 14 kez kayıt durdu, 7 kez içerik bozuk | 37.520 / 34.269: log gitti |
 | FatFs, `f_sync` yok (10.000 kesinti) | Hepsi kayıp | Hepsi kayıp | Hepsi kayıp |
+
+**Düzeltme (2026-12-28):** KKFS'nin çöp modelindeki değeri burada önce "~13" yazılmıştı. `t7_fatfs.c` her açılışta son 200 kaydı
+denetlediği için önceki kesintilerin kayıplarını yeniden sayıyordu. Her kaybı bir kez sayan T17 ölçümü ~9 verdi. 0 kayıp sonuçları etkilenmez.
 
 **Nedeni:** FatFs her kayıtta veriyle birlikte **sabit yerdeki** dizin girdisini (dosya boyu) ve küme dolunca FAT tablosunu günceller. Dizin
 bloğu yarım kalırsa boy yanlış, FAT girdisi yarım kalırsa zincir yanlış yere gider; CRC olmadığı için FatFs bunu fark etmez. KKFS'te
@@ -1165,6 +1170,35 @@ Kayıt hızı ihtiyacı saniyede 10 (olayda 100) olduğundan hepsi yeterlidir: s
 | Gerçek kesinti (Nano `k`, 1 kez) | 4 s sonra kendiliğinden açıldı, kayıt sürdü (LCD'de 50355 → 50365 …; gözlem, dökümü alınmadı) |
 
 **Not:** Dökümde mesafe 306 sürekli kaydın yalnızca 16'sında geçerli: algılayıcının önünde menzil içinde engel olmadığında "geçersiz" bayrağı konur.
+
+---
+
+## T17 — En kötü SD modelinde kesinti başına kayıp
+
+| | |
+|---|---|
+| **Tarih** | 2026-12-28 |
+| **Neden** | Final rapor denetlenirken "en fazla 15 kayıt kaybolur" ifadesinin hiç ölçülmediği görüldü |
+| **Program** | `karsilastirma/cop_kaybi.c` (çalıştırma: `cop_kaybi.bat`); KKFS kodu v1.0 ile aynı, 8 MB'lık alan |
+| **Ham kayıt** | `docs/test_kayitlari/T17_cop_modeli_2026-12-28.txt` |
+
+**Yöntem:** Kesinti anında yazılan 512 byte'lık blok tümüyle rastgele veriye dönüşür. Her kesintiden sonra son 2.000 kayıt okunur;
+onaylanmış olup artık okunamayanlar, yalnızca kayboldukları kesintide sayılır.
+
+| Ölçüm (100.000 kesinti, 18.290.948 kayıt) | Sonuç |
+|---|---|
+| Kayıp yaşanan kesinti | 87.298 |
+| Kayıplı kesintide ortalama / en çok kayıp | **8,8 / 126 kayıt** (10 Hz'de 12,6 s) |
+| 15'ten fazla kayıp | 678 kesinti (%0,7); **hepsi** segment başlığına "dolu" işareti yazılırken |
+| Bozuk kayıt kabulü, açılamama | **0, 0** |
+| Kontrol: atomik ve önek modelleri (10.000'er kesinti) | kayıp 0 |
+
+**Açıklama:** Segmentin 127. kaydı yazılınca başlıktaki durum "dolu" yapılır; bunun için başlığın bulunduğu blok yeniden yazılır. Bu blok
+tümüyle bozulursa segmentin başlığı, dolayısıyla içindeki onaylanmış 126 kaydın tamamı geçersiz kalır. Atomik ve önek modellerinde
+bu yazma güvenlidir, çünkü başlığın geri kalanı aynı byte'larla yazılır.
+
+**Sonraki sürüm için:** "Dolu" işaretini KKFS'nin hiçbir işlevi okumuyor; kaldırılırsa kaybın en fazla 15 kayda inmesi beklenir.
+v1.0 donmuş ve bu haliyle sınanmış olduğu için kod değiştirilmedi.
 
 ---
 

@@ -54,6 +54,7 @@ Yöntem, ham kayıtlar ve sınırlar rapor ile [test defterinde](docs/test_sonuc
 kkfs\test.bat            :: 318 denetim, 10.000 kesinti testleri dahil (yaklaşık 20 saniye)
 test_sd\test.bat         :: SD sürücüsü, gürültülü hat dahil
 karsilastirma\t7.bat     :: KKFS / FatFs karşılaştırması
+karsilastirma\cop_kaybi.bat :: en kötü SD modelinde kesinti başına kayıp
 ```
 
 `kkfs\test.bat` çıktısındaki "cop" modelinde görülen K2 sayısı bir hata değildir: yazılmakta olan bloğun tamamen

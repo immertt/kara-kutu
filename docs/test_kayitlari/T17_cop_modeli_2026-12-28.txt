@@ -1,0 +1,17 @@
+T17 - en kotu SD modelinde (yazilan blok tumuyle anlamsiz veri) kesinti basina kayip (PC), 2026-12-28.
+Komut: karsilastirma\cop_kaybi.bat  (program: karsilastirma/cop_kaybi.c; KKFS kodu v1.0 ile ayni)
+
+model 2 tohum 2026   | 10000 kesinti, 1851939 kayit | kayipli kesinti 8741, kayip 76521, ortalama 8.8, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 66, baska anda 0 | bozuk kabul 0
+model 2 tohum 1      | 10000 kesinti, 1833417 kayit | kayipli kesinti 8722, kayip 76296, ortalama 8.7, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 71, baska anda 0 | bozuk kabul 0
+model 2 tohum 7      | 10000 kesinti, 1819830 kayit | kayipli kesinti 8678, kayip 74035, ortalama 8.5, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 56, baska anda 0 | bozuk kabul 0
+model 2 tohum 42     | 10000 kesinti, 1834691 kayit | kayipli kesinti 8778, kayip 76217, ortalama 8.7, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 63, baska anda 0 | bozuk kabul 0
+model 2 tohum 123    | 10000 kesinti, 1828663 kayit | kayipli kesinti 8735, kayip 80272, ortalama 9.2, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 92, baska anda 0 | bozuk kabul 0
+model 2 tohum 999    | 10000 kesinti, 1825869 kayit | kayipli kesinti 8675, kayip 76553, ortalama 8.8, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 70, baska anda 0 | bozuk kabul 0
+model 2 tohum 31337  | 10000 kesinti, 1831232 kayit | kayipli kesinti 8767, kayip 76433, ortalama 8.7, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 62, baska anda 0 | bozuk kabul 0
+model 2 tohum 65537  | 10000 kesinti, 1825914 kayit | kayipli kesinti 8726, kayip 76010, ortalama 8.7, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 60, baska anda 0 | bozuk kabul 0
+model 2 tohum 271828 | 10000 kesinti, 1817305 kayit | kayipli kesinti 8723, kayip 75898, ortalama 8.7, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 63, baska anda 0 | bozuk kabul 0
+model 2 tohum 314159 | 10000 kesinti, 1822088 kayit | kayipli kesinti 8753, kayip 77125, ortalama 8.8, en cok 126 | 15'ten fazla: 'dolu' isareti aninda 75, baska anda 0 | bozuk kabul 0
+model 0 tohum 2026   | 10000 kesinti, 1849501 kayit | kayipli kesinti 0, kayip 0, ortalama 0.0, en cok 0 | 15'ten fazla: 'dolu' isareti aninda 0, baska anda 0 | bozuk kabul 0
+model 1 tohum 2026   | 10000 kesinti, 1850287 kayit | kayipli kesinti 0, kayip 0, ortalama 0.0, en cok 0 | 15'ten fazla: 'dolu' isareti aninda 0, baska anda 0 | bozuk kabul 0
+
+Toplam (model 2, 10 tohum): 100000 kesinti, 18290948 kayit | kayipli kesinti 87298, kayip 765360 (ortalama 8.77), en cok 126 | 15'ten fazla kayip 678 kesinti, hepsi 'dolu' isareti yazilirken

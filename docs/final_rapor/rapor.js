@@ -4,7 +4,7 @@ const path = require("path");
 const {
   Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun,
   AlignmentType, HeadingLevel, WidthType, ShadingType, BorderStyle, LevelFormat,
-  Footer, PageNumber, TableLayoutType, VerticalAlign, TableOfContents,
+  Footer, PageNumber, TableLayoutType, VerticalAlign, TableOfContents, ExternalHyperlink,
 } = require("docx");
 
 const FONT = "Times New Roman";
@@ -128,13 +128,13 @@ const icerik = [
   H1("ÖZET"),
   P("Bu projede, elektrik herhangi bir anda kesilse bile kaydettiği veriyi kaybetmeyen bir veri kayıt cihazı (mini kara kutu) geliştirilmiştir. Cihaz STM32F407 mikrodenetleyicisi üzerinde çalışır; ivme, titreşim, mesafe, ışık ve sıcaklık verilerini saniyede 10 kez, tarih ve saat damgasıyla microSD karta kaydeder. Bir darbe algıladığında, darbeden 2 saniye önceki ve 2 saniye sonraki ivmeyi ayrıca 100 Hz hızla saklar."),
   P("Projenin özgün kısmı, bu iş için sıfırdan yazılan **KKFS (Kara Kutu Dosya Sistemi)**’dir. KKFS eski verinin üstüne hiç yazmaz, her kaydı CRC32 ile mühürleyip sona ekler ve açılışta kaldığı yeri belleğin kendisinden bulur. Elektrik gittiğinde cihazı kısa süre ayakta tutan kondansatörlü bir devre, son kayıtların yazılmasına zaman tanır."),
-  P("KKFS, bilgisayar simülasyonunda **10.000 rastgele elektrik kesintisine** maruz bırakılmış, 1.452.064 kaydın hiçbiri kaybolmamış ve hiçbir bozuk kayıt geçerli sayılmamıştır. Test, 10 farklı rastgelelik başlangıcı ve üç bellek modeliyle toplam **300.000 kesintiye** genişletilmiş, sonuç değişmemiştir. Gerçek donanımda, röleyle yapılan **171 elektrik kesintisinin 171’inde** cihaz güç kaybını kaydetmiş, yeniden açılmış ve kayıtlarda boşluk oluşmamıştır. Aynı kalıcılık güvencesiyle çalışan hazır FatFs dosya sistemine göre KKFS, gerçek kartta yaklaşık **1,8 kat** hızlıdır."),
+  P("KKFS, bilgisayar simülasyonunda **10.000 rastgele elektrik kesintisine** maruz bırakılmış, 1.452.064 kaydın hiçbiri kaybolmamış ve hiçbir bozuk kayıt geçerli sayılmamıştır. Test, 10 farklı rastgelelik başlangıcı ve üç bellek modeliyle toplam **300.000 kesintiye** genişletilmiş, sonuç değişmemiştir. Yazılan bloğun tümüyle bozulduğu en kötü varsayımda kayıt kaybolabilmekte, ancak bozuk veri yine geçerli sayılmamaktadır. Gerçek donanımda, röleyle yapılan **171 elektrik kesintisinin 171’inde** cihaz güç kaybını kaydetmiş, yeniden açılmış ve kayıtlarda boşluk oluşmamıştır. Aynı kalıcılık güvencesiyle çalışan hazır FatFs dosya sistemine göre KKFS, gerçek kartta yaklaşık **1,8 kat** hızlıdır."),
   P("**Anahtar kelimeler:** gömülü sistemler, STM32, günlük yapılı dosya sistemi, güç kesintisi, veri bütünlüğü, CRC, microSD"),
 
   /* ================= 1 ================= */
   H1("1. GİRİŞ"),
   H2("1.1 Problem"),
-  P("Bir kayıt cihazının verisine en çok ihtiyaç duyulan an, çoğu zaman cihazın elektriğinin de kesildiği andır: kaza, düşme ya da arıza. Gömülü sistemlerde veri kaydının en zayıf noktası da budur. Elektrik, belleğe yazma işleminin ortasında kesilirse o an yazılan veri yarım kalır. Dosya boyu ve yer bilgisi gibi tabloları sabit bir yerde güncelleyen dosya sistemlerinde, yarım kalan bir tablo güncellemesi yalnızca son kaydı değil, daha önce yazılmış veriyi de erişilmez hale getirebilir [2]."),
+  P("Bir kayıt cihazının verisine en çok ihtiyaç duyulan an, çoğu zaman cihazın elektriğinin de kesildiği andır: kaza, düşme ya da arıza. Gömülü sistemlerde veri kaydının en zayıf noktası da budur. Elektrik, belleğe yazma işleminin ortasında kesilirse o an yazılan veri yarım kalır. Dosya boyu ve yer bilgisi gibi tabloları sabit bir yerde güncelleyen dosya sistemlerinde, yarım kalan bir tablo güncellemesi yalnızca son kaydı değil, daha önce yazılmış veriyi de erişilmez hale getirebilir. Yaygın uygulamalar üzerinde yapılan bir çalışma da, çökmeden sonra verinin tutarlı kalmasının kullanılan dosya sisteminin davranışına büyük ölçüde bağlı olduğunu göstermiştir [2]."),
   P("Flash belleklerin iki kısıtı işi zorlaştırır: dolu bir alan, silinmeden yeniden yazılamaz ve her alanın silinme sayısı sınırlıdır. Bu yüzden hep aynı yeri güncelleyen bir tasarım belleği hızla yıpratır."),
   H2("1.2 Amaç ve gereksinimler"),
   P("Projenin amacı, elektrik hangi anda kesilirse kesilsin **kaydedildiği bildirilmiş veriyi kaybetmeyen** ve **bozuk veriyi asla doğru diye sunmayan** bir kayıt cihazı tasarlamak, gerçeklemek ve bu iddiayı ölçerek kanıtlamaktır. Tasarımın başında ölçülebilir gereksinimler belirlenmiş (Tablo 1), kararlar bunlara dayandırılmıştır. Her gereksinimin karşılanma durumu Bölüm 6.8’de verilmiştir."),
@@ -155,7 +155,7 @@ const icerik = [
   H1("2. BENZER ÇÖZÜMLER VE YAKLAŞIM"),
   P("**FatFs** [4], mikrodenetleyicilerde en yaygın kullanılan hazır dosya sistemlerinden biridir. Yazdığı kart bilgisayarda doğrudan açılır. Buna karşılık FAT yapısında dosya boyu ve küme zinciri sabit yerdeki tablolarda tutulur; bu tabloların bir günlüğü ya da sağlama toplamı yoktur. Verinin karta gerçekten geçmesi için her kayıttan sonra ~f_sync~ çağrılması gerekir."),
   P("**littlefs** [5], mikrodenetleyiciler için güç kesintisine dayanıklı olacak biçimde tasarlanmış genel amaçlı bir dosya sistemidir; verinin üstüne yazmak yerine yeni kopya oluşturur. **Günlük yapılı dosya sistemi** fikri ise Rosenblum ve Ousterhout’un çalışmasına dayanır [1]: bütün değişiklikler tek bir günlüğün sonuna eklenir. Flash bellekler için geliştirilen F2FS de bu fikri kullanır [6]."),
-  P("Kara kutunun ihtiyacı genel amaçlı bir dosya sisteminden çok daha dardır: tek bir kayıt akışı vardır, kayıtlar sabit boyutludur, hiç değiştirilmez ve en eskiler zamanla silinebilir. Bu projede, yalnızca bu ihtiyaca göre tasarlanmış küçük bir günlük yapılı sistem yazılmıştır. Bu seçim üç şey sağlar: ayrıca güncellenen bir tablo olmadığı için kesintide bozulacak bir tablo da yoktur; kod küçük olduğundan bütün kesinti durumları sistemli biçimde sınanabilir; dosya sisteminin iç işleyişi proje kapsamında baştan sona öğrenilir. Bedeli, KKFS’nin genel amaçlı olmaması ve kartın bilgisayarda doğrudan açılamamasıdır. KKFS ile FatFs’in ölçümlü karşılaştırması Bölüm 6.6’dadır; littlefs ile ölçümlü karşılaştırma yapılmamıştır."),
+  P("Kara kutunun ihtiyacı genel amaçlı bir dosya sisteminden çok daha dardır: tek bir kayıt akışı vardır, kayıtlar sabit boyutludur, hiç değiştirilmez ve en eskiler zamanla silinebilir. Bu projede, yalnızca bu ihtiyaca göre tasarlanmış küçük bir günlük yapılı sistem yazılmıştır. Bu seçim üç şey sağlar: ayrıca güncellenen bir tablo olmadığı için kesintide bozulacak bir tablo da yoktur; kod küçük olduğundan kesinti davranışı sistemli biçimde sınanabilir; dosya sisteminin iç işleyişi proje kapsamında baştan sona öğrenilir. Bedeli, KKFS’nin genel amaçlı olmaması ve kartın bilgisayarda doğrudan açılamamasıdır. KKFS ile FatFs’in ölçümlü karşılaştırması Bölüm 6.6’dadır; littlefs ile ölçümlü karşılaştırma yapılmamıştır."),
 
   /* ================= 3 ================= */
   H1("3. DONANIM"),
@@ -194,7 +194,7 @@ const icerik = [
   caption("**Şekil 4.** Güç tutma ve kesinti algılama devresi (röle yalnızca test düzeneğine aittir)"),
   figure("foto_guc.jpg", 4900, "Üç kondansatör, diyotlar, dirençler ve Arduino Nano"),
   caption("**Şekil 5.** Güç tutma devresi: 3 × 3300 µF kondansatör, diyotlar ve dirençler; sağda testi yöneten Arduino Nano"),
-  P("Boşalma eğrisinden hesaplanan toplam sığa 9.996–10.011 µF’tır; etiket değeri olan 9.900 µF ile uyumludur."),
+  P("Boşalma eğrisinden hesaplanan toplam sığa 9.985–10.011 µF’tır; etiket değeri olan 9.900 µF ile uyumludur."),
 
   /* ================= 4 ================= */
   H1("4. YAZILIM"),
@@ -217,7 +217,8 @@ const icerik = [
 
   /* ================= 5 ================= */
   H1("5. KKFS: KARA KUTU DOSYA SİSTEMİ"),
-  P("KKFS’nin tek bir ana kuralı vardır: **eski verinin üstüne yazma, her zaman bir sonraki boş yere ekle.** Bellek, bir süper blok ve 4 KB’lık segmentlerden oluşan dairesel bir günlük olarak düzenlenmiştir (Şekil 8). Son segment dolunca başa dönülür ve en eski segment silinip yeniden kullanılır."),
+  P("KKFS’nin tek bir ana kuralı vardır: **eski verinin üstüne yazma, her zaman bir sonraki boş yere ekle.** Bellek, bir süper blok ve 4 KB’lık segmentlerden oluşan dairesel bir günlük olarak düzenlenmiştir (Şekil 8). Son segment dolunca başa dönülür ve en eski segment silinip yeniden kullanılır. Kuralın tek istisnası, dolan segmentin başlığına konan “dolu” işaretidir; bunun en kötü durumdaki etkisi Bölüm 6.2’de ölçülmüştür."),
+  P("Kartta KKFS’ye 8 MB’lık bir alan ayrılmıştır. Bu alan 2.047 segment ve yaklaşık 260.000 kayıt tutar; 10 Hz’de yaklaşık **7,2 saatlik** geçmişe karşılık gelir. Alan dolunca en eski kayıtların yerini yenileri alır."),
   figure("sekil2.png", BODY, "KKFS bellek yerleşimi, segment yapısı ve açılış adımları"),
   caption("**Şekil 8.** KKFS: (a) bellek yerleşimi, (b) segmentin içi, (c) açılış adımları"),
   H2("5.1 Kayıt yapısı"),
@@ -233,7 +234,6 @@ const icerik = [
     ["28–31", "CRC32", "0–27. byte’ların sağlama toplamı"],
   ], [12, 30, 58]),
   sonra(),
-  P("Kartta KKFS’ye 8 MB’lık bir alan ayrılmıştır. Bu alan 2.047 segment ve yaklaşık 260.000 kayıt tutar; 10 Hz’de yaklaşık **7,2 saatlik** geçmişe karşılık gelir. Alan dolunca en eski kayıtların yerini yenileri alır."),
   H2("5.2 Açılış: “En son nerede kalmıştım?”"),
   P("Elektrik kesildiğinde RAM’deki her bilgi silinir. KKFS bu yüzden açılışta hiçbir ön bilgiye güvenmez, kaldığı yeri kartın içeriğinden bulur. İlk sürüm 2.047 segment başlığının hepsini okuyordu ve gerçek kartta açılış 3 saniye sürüyordu. Segmentler sırayla kullanıldığı için en yeni segment **ikili aramayla** bulunabilir; bu yöntemle en çok 14 başlık okumak yetmektedir. Beklenmedik bir tutarsızlık görülürse eski tam taramaya dönülür: hız kaybolur, doğruluk kaybolmaz. Blok önbelleğiyle birlikte açılış süresi **3.050 ms’den 27 ms’ye** inmiştir."),
   H2("5.3 Zaman aralığı sorgusu"),
@@ -286,7 +286,7 @@ const icerik = [
     ["**Toplam**", "", "**300.000**", "**51.525.694**", "**0**"],
   ], [18, 34, 15, 20, 13]),
   sonra(),
-  P("Dördüncü ve en kötü modelde, yazılmakta olan 512 byte’lık bloğun **tamamen anlamsız veriye** dönüştüğü varsayılmıştır (tek tohum, 10.000 kesinti). Bu durumda aynı blokta bulunan, önceden yazılmış en çok 15 kayıt (10 Hz’de 1,5 saniye) kaybolabilmektedir. Yine de sistem her seferinde açılmış ve hiçbir bozuk kayıt geçerli sayılmamıştır. Yani en kötü durumda sonuç yanlış veri değil, eksik veridir. Güç tutma devresinin görevi, süren yazmanın tamamlanmasını sağlayarak bu durumu önlemektir."),
+  P("Dördüncü ve en kötü modelde, yazılmakta olan 512 byte’lık bloğun **tamamen anlamsız veriye** dönüştüğü varsayılmıştır (10 tohum, 100.000 kesinti). Bu durumda aynı blokta bulunan, önceden yazılmış kayıtlar da kaybolur: kayıp yaşanan kesintilerde ortalama 9, neredeyse her zaman en çok 15 kayıt. Kesintilerin %0,7’sinde ise kayıp **126 kayda** (10 Hz’de 12,6 saniye) kadar çıkmıştır. Bunların hepsinde elektrik, dolan segmentin başlığına “dolu” işareti yazılırken kesilmiş, başlığı bozulan segmentin tamamı geçersiz kalmıştır. Yine de sistem her seferinde açılmış ve hiçbir bozuk kayıt geçerli sayılmamıştır. Yani en kötü durumda sonuç yanlış veri değil, eksik veridir. Güç tutma devresinin görevi, süren yazmanın tamamlanmasını sağlayarak bu durumu önlemektir."),
 
   H2("6.3 Gerçek donanımda elektrik kesintisi"),
   P("Simülasyon sonucunu gerçek donanımda sınamak için kartın beslemesini röleyle kesen, Arduino Nano tabanlı otomatik bir düzenek kurulmuştur. Nano elektriği 7–11 saniye arasında rastgele bir süre açık tutar, sonra 4 saniye keser. Testi zorlaştırmak için bu testte kart, güç kaybı kaydından sonra durmaz, **kapanana kadar deneme kaydı yazmaya devam eder**. Böylece elektrik her seferinde kart SD’ye yazarken biter. Sonuçlar kartın kendi kayıtlarından çıkarılmıştır (Tablo 7)."),
@@ -302,7 +302,7 @@ const icerik = [
   sonra(),
   figure("grafik_t6.png", 7200, "171 kesintide yazılabilen sürenin dağılımı"),
   caption("**Şekil 9.** 171 gerçek kesintide, kesinti doğrulandıktan sonra karta yazılabilen süre"),
-  P("Güç kaybı kaydı normalde yaklaşık 1 ms sürer (ölçülen: 0,89–0,95 ms). En kötü kesintide bile 7 ms kalmıştır. Hedeflenen 500 kesintinin 171’i yapılmıştır. 171 denemede hiç hata görülmemesi, gerçek hata oranının %95 güvenle **%1,8’in altında** olduğunu gösterir (üç kuralı: 3 / 171) [11]; daha küçük bir oran iddia etmek için daha çok deneme gerekir."),
+  P("Güç kaybı kaydı normalde yaklaşık 1 ms sürer (ölçülen: 0,89–1,03 ms). En kötü kesintide bile 7 ms kalmıştır. Hedeflenen 500 kesintinin 171’i yapılmıştır. 171 denemede hiç hata görülmemesi, gerçek hata oranının %95 güvenle **%1,8’in altında** olduğunu gösterir (üç kuralı: 3 / 171) [11]; daha küçük bir oran iddia etmek için daha çok deneme gerekir."),
 
   H2("6.4 Sürekli kayıt ve zamanlama"),
   P("95 saniyelik ölçümde 950 kayıt yazılmış, hiç kayıp olmamıştır. Bir kaydın karta yazılması ortalama 1,16 ms, en çok 12,9 ms sürmüştür; bu, iki örnek arasındaki 100 ms’nin yaklaşık sekizde biridir. Ring buffer’da hiçbir zaman birden fazla kayıt beklememiştir. İki kesme arasındaki en uzun süre 1.001 µs olduğundan, karta yazma örneklemeyi geciktirmemiştir (G6)."),
@@ -325,12 +325,12 @@ const icerik = [
   ], [27, 19, 17, 15, 22]),
   tcap("**Tablo 9.** Kesinti davranışı (simülasyon, her hücre 100.000 kesinti)"),
   table(["Sistem", "Blok atomik", "Yarım blok", "Blok anlamsız veri (en kötü)"], [
-    ["**KKFS**", "**0 kayıp**", "**0 kayıp**", "Son yaklaşık 13 kayıt kaybolur; günlük açılır, bozuk kayıt kabulü 0"],
+    ["**KKFS**", "**0 kayıp**", "**0 kayıp**", "Kayıplı kesintide ortalama 9, en çok 126 kayıt kaybolur; günlük açılır, bozuk kayıt kabulü 0"],
     ["FatFs, her kayıtta f_sync", "0 kayıp", "14 kesintide 4.178 kayıt kayıp, 1 kez dosya içeriği bozuk", "49.587 kez açılamadı, 46.166 kez içerik bozuk"],
     ["FatFs, 10 kayıtta bir f_sync", "Kesintilerin %81’inde ortalama 8 kayıt kayıp", "Ek olarak 14 kez kayıt durdu, 7 kez içerik bozuk", "37.520 kez açılamadı, 34.269 kez içerik bozuk"],
   ], [20, 21, 27, 32]),
   sonra(),
-  P("Aynı güvenceyi veren iki seçenek (KKFS ve her kayıtta ~f_sync~ çağıran FatFs) karşılaştırıldığında KKFS yaklaşık **1,8 kat** hızlıdır. Nedeni, FatFs’in her kayıtta veriyle birlikte dizin bilgisini de yazması, KKFS’nin ise yalnızca veriyi yazmasıdır. Aynı neden kesinti davranışını da açıklar: FatFs’te yarım kalan bir tablo güncellemesi bütün dosyayı etkileyebilir, KKFS’de yalnızca o an yazılan blok etkilenir. KKFS 616 byte, FatFs 1.112 byte RAM kullanmıştır."),
+  P("Aynı güvenceyi veren iki seçenek (KKFS ve her kayıtta ~f_sync~ çağıran FatFs) karşılaştırıldığında KKFS yaklaşık **1,8 kat** hızlıdır. Nedeni, FatFs’in her kayıtta veriyle birlikte dizin bilgisini de yazması, KKFS’nin ise yalnızca veriyi yazmasıdır. Aynı neden kesinti davranışını da açıklar: FatFs’te yarım kalan bir tablo güncellemesi bütün dosyayı etkileyebilir, KKFS’de ise etki, o an yazılan segmentle sınırlı kalır. KKFS 616 byte, FatFs 1.112 byte RAM kullanmıştır."),
   P("Karşılaştırmanın sınırları da belirtilmelidir. Blok yazma gerçekten atomikse her kayıtta ~f_sync~ çağıran FatFs de veri kaybetmez; KKFS’nin üstünlüğü orada yalnızca daha az yazmasıdır. Son bir saniyenin kaybını göze alan bir uygulamada 10 kayıtta bir ~f_sync~ daha hızlıdır. Gerçek kartın yarım kalan bloğu nasıl bıraktığı bilinmemektedir; yarım blok ve anlamsız veri modelleri varsayımdır. Son olarak FatFs genel amaçlıdır, KKFS ise yalnızca sabit boyutlu kayıt tutar. Bu projedeki 10 ve 100 Hz için hepsi yeterince hızlıdır; seçimin nedeni hız değil, **kesintiye dayanıklılıktır**."),
 
   H2("6.7 Son sürümün doğrulanması"),
@@ -344,8 +344,8 @@ const icerik = [
     ["G2", "Olay kaydı", "Karşılandı", "Tetikten 2,00 s önce, 1,99 s sonra, 400 örnek"],
     ["G3", "Zaman damgası", "Karşılandı", "Pil destekli saat. Saatin ilk anda okunamadığı açılışlarda kayıt işaretlenir (kesinti testinde 25.742 kaydın 121’i)"],
     ["G4", "Bozulma tespiti", "Karşılandı", "Bütün kesinti testlerinde bozuk kayıt kabulü 0"],
-    ["G5", "Kesintiye dayanıklılık", "Karşılandı", "Simülasyonda 300.000, gerçekte 171 kesintide onaylanmış kayıp 0. En kötü varsayımda 1,5 s’ye kadar kayıp olabilir (Bölüm 6.2)"],
-    ["G6", "Kesintisiz örnekleme", "Karşılandı", "Karta yazarken en uzun tik aralığı 1.001 µs"],
+    ["G5", "Kesintiye dayanıklılık", "Ölçülen koşullarda karşılandı", "Simülasyonda 300.000, gerçekte 171 kesintide onaylanmış kayıp 0. Yazılan bloğun tümüyle bozulduğu varsayımda ölçüt aşılır: en çok 126 kayıt, 12,6 s (Bölüm 6.2)"],
+    ["G6", "Kesintisiz örnekleme", "Karşılandı", "Karta yazarken en uzun tik aralığı 1.002 µs"],
     ["G7", "Yıpranma dengesi", "Simülasyonda karşılandı", "Kesintisiz fark 0; SD kartın içindeki gerçek yıpranmayı kartın kendi denetleyicisi yönetir"],
     ["G8", "Sorgulama", "Karşılandı", "Dolu 8 MB’ta 11 başlık okuması"],
   ], [7, 22, 18, 53], true),
@@ -369,7 +369,8 @@ const icerik = [
   /* ================= 8 ================= */
   H1("8. SINIRLAR VE GELECEK ÇALIŞMALAR"),
   B("**Gerçek kesinti sayısı:** 171 kesinti, simülasyondaki sayının çok altındadır ve tek bir kart modeliyle yapılmıştır. Farklı marka kartlar farklı davranabilir."),
-  B("**Kondansatör payı:** Kesinti tam bir segment değişimine denk gelirse gereken süre yaklaşık 30 ms’ye çıkabilir; bu, ölçülen ortalama süreye yakındır. Testlerde sorun görülmemiştir, ancak daha büyük bir kondansatör payı artırır."),
+  B("**Kondansatör payı:** Kesinti tam bir segment değişimine denk gelirse gereken süre yaklaşık 30 ms’ye çıkabilir; bu, ölçülen ortalama süreden (24 ms) uzundur. Böyle bir anda güç kaybı kaydı ve tamponda bekleyen son kayıtlar yazılamayabilir. Testlerde bu durum görülmemiştir; daha büyük bir kondansatör payı artırır."),
+  B("**En kötü bellek varsayımı:** Kart yarım kalan bloğu tümüyle bozarsa tek kesintide en çok 126 kayıt kaybolabilir (Bölüm 6.2). Buna yol açan “dolu” işaretini KKFS’nin hiçbir işlevi okumamaktadır; sonraki sürümde kaldırılırsa kaybın en çok 15 kayda inmesi beklenir."),
   B("**Uzun SD kopukluğu:** SD kart yaklaşık 6,4 saniyeden uzun süre erişilemez olursa tampona sığmayan yeni kayıtlar kaybolur ve sayılır."),
   B("**İvme aralığı:** İvmeölçer ±2 g’ye ayarlıdır; daha sert darbelerin tepesi kırpılır. Olay eşiği masa üstü ölçümlerine göre seçilmiştir, araçta kullanım için yeniden ayarlanmalıdır."),
   B("**Yazma büyütmesi:** SD kart 512 byte’lık bloklarla yazıldığından 32 byte’lık her kayıt için bir blok yeniden yazılır. SPI flash gibi küçük parçalar halinde yazılabilen bir bellekte bu maliyet ortadan kalkar."),
@@ -379,7 +380,7 @@ const icerik = [
   /* ================= 9 ================= */
   H1("9. SONUÇ"),
   P("Bu projede sensörlerden veri toplayan, darbeleri öncesiyle birlikte kaydeden ve elektrik kesintisine dayanan bir kayıt cihazı donanımı ve yazılımıyla tamamlanmıştır. Cihazın temelinde, bu iş için yazılan KKFS dosya sistemi vardır."),
-  P("Ana iddia iki düzeyde sınanmıştır. Simülasyonda, ilk 10.000 kesintilik testte ve ardından 300.000 kesintide onaylanmış hiçbir kayıt kaybolmamış, bozuk hiçbir kayıt kabul edilmemiştir. Gerçek donanımda yapılan 171 kesintinin hepsinde cihaz güç kaybını kaydetmiş ve kaldığı yerden devam etmiştir. Testin kendisi de bilerek eklenen hatalarla sınanmış, bulunan kör nokta giderilmiştir."),
+  P("Ana iddia iki düzeyde sınanmıştır. Simülasyonda, ilk 10.000 kesintilik testte ve ardından 300.000 kesintide onaylanmış hiçbir kayıt kaybolmamış, bozuk hiçbir kayıt kabul edilmemiştir. En kötü bellek varsayımında bile sonuç yanlış veri değil, eksik veri olmuştur. Gerçek donanımda yapılan 171 kesintinin hepsinde cihaz güç kaybını kaydetmiş ve kaldığı yerden devam etmiştir. Testin kendisi de bilerek eklenen hatalarla sınanmış, bulunan kör nokta giderilmiştir."),
   P("Projenin öğrettiği en önemli ders, varsayımların ölçülmesi gerektiğidir. “5V” hattının gerçekte 4,2 V dolayında olması, dahili flash’ın silinirken işlemciyi durdurması ve ilk kesinti testinin gerçek bir hatayı kaçırması ancak ölçerek görülmüş; her biri tasarımı değiştirmiştir."),
 
   H1("KAYNAKLAR"),
@@ -389,20 +390,23 @@ const icerik = [
   K("[4] ChaN, ~FatFs: Generic FAT Filesystem Module~, sürüm R0.12c, elm-chan.org/fsw/ff."),
   K("[5] ~littlefs: A little fail-safe filesystem designed for microcontrollers~, github.com/littlefs-project/littlefs."),
   K("[6] C. Lee, D. Sim, J. Hwang, S. Cho, “F2FS: A New File System for Flash Storage,” ~13th USENIX Conference on File and Storage Technologies (FAST ’15)~, 2015."),
-  K("[7] STMicroelectronics, ~RM0090: STM32F405/415, STM32F407/417, STM32F427/437 and STM32F429/439 Reference Manual~."),
+  K("[7] STMicroelectronics, ~RM0090: STM32F405/415, STM32F407/417, STM32F427/437 and STM32F429/439 Advanced Arm-based 32-bit MCUs, Reference Manual~."),
   K("[8] STMicroelectronics, ~LIS3DSH: MEMS Digital Output Motion Sensor, Datasheet~."),
   K("[9] Analog Devices (Maxim Integrated), ~DS3231: Extremely Accurate I²C-Integrated RTC/TCXO/Crystal, Datasheet~."),
   K("[10] SD Association, ~SD Specifications Part 1: Physical Layer Simplified Specification~."),
   K("[11] J. A. Hanley, A. Lippman-Hand, “If Nothing Goes Wrong, Is Everything All Right? Interpreting Zero Numerators,” ~JAMA~, vol. 249, no. 13, 1983."),
 
   H1("EK: PROJE DEPOSU"),
-  P("Kaynak kod, testler, ham ölçüm kayıtları ve bu raporun şekilleri GitHub deposundadır: github.com/immertt/kara-kutu"),
+  new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 120, line: 300 }, children: [
+    ...runs("Kaynak kod, testler, ham ölçüm kayıtları ve bu raporun şekilleri GitHub deposundadır: "),
+    new ExternalHyperlink({ link: "https://github.com/immertt/kara-kutu", children: [new TextRun({ text: "github.com/immertt/kara-kutu", color: "0563C1", underline: {} })] }),
+  ] }),
   table(["Klasör", "İçerik"], [
     ["kkfs/", "Dosya sistemi, ring buffer, olay algılama ve bilgisayar testleri (test.bat)"],
     ["uygulama/", "Kartın ana yazılımı: sensörler, güç, SD sürücüsü, ekran, döküm"],
     ["test_sd/", "SD sürücüsünün kart taklidiyle testi"],
     ["nano_guc/", "Otomatik elektrik kesme düzeneğinin Arduino yazılımı"],
-    ["karsilastirma/", "KKFS ve FatFs karşılaştırma testi"],
+    ["karsilastirma/", "KKFS ve FatFs karşılaştırması, en kötü bellek modelinin ölçümü"],
     ["araclar/", "Dökümü doğrulayıp grafiğe çeviren Python aracı"],
     ["docs/", "Tasarım belgesi, test defteri ve ham kayıtlar"],
   ], [22, 78]),
