@@ -1173,14 +1173,8 @@ Kayıt hızı ihtiyacı saniyede 10 (olayda 100) olduğundan hepsi yeterlidir: s
 | Sınır | Etkisi / plan |
 |---|---|
 | Simülatör okuma işlemini enerji harcamayan bir işlem olarak modeller | Okuma flash içeriğini değiştirmediği için kesinti açısından etkisizdir |
-| Yarım yazılan bitler "ya 0 ya 1" olarak modellenir | Gerçek çipte zayıf programlanmış (okumadan okumaya değişebilen) bitler olabilir → gerçek donanımda test (H6) |
-| Simülatörde silme anında biter | Gerçek W25Q'da 45–400 ms; önden silme ile ele alınacak, gerçek donanımda ölçülecek |
-| Tek tohum (2026) ile çalıştırıldı | Farklı tohumlarla tekrarlanabilir; H6'da çoklu tohum sonuçları eklenecek |
-| Kanıt simülasyona dayanıyor | **H6:** Arduino + röle ile gerçek kartta ≥ 500 otomatik elektrik kesintisi |
+| Yarım yazılan bitler "ya 0 ya 1" olarak modellenir | Gerçek çipte zayıf programlanmış (okumadan okumaya değişebilen) bitler olabilir → gerçek kartta 171 kesinti (T6) |
+| Simülatörde silme anında biter | W25Q kullanılmadı. SD kartta segment açılışı (8 blok silme + başlık) ölçüldü: en çok ~13–30 ms (D14, T7) |
+| İlk koşular tek tohumla (2026) yapıldı | 10 farklı tohumla tekrarlandı: 300.000 kesinti, 0 ihlal (T9) |
+| Gerçek kartta kesinti sayısı sınırlı | 171 / 171 başarılı (T6); hedeflenen 500 tamamlanmadı, gerçek hata oranı için üst sınır %1,8 (%95 güven) |
 
----
-
-## Bekleyen kayıtlar (planlanan)
-
-| # | Kayıt | Hafta |
-|---|---|---|

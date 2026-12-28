@@ -1,5 +1,9 @@
 # Kara Kutu — Tasarım Dokümanı
 
+> **Not (2026-12-28):** Bu belge projenin başındaki tasarımı ve kararların gerekçesini gösterir; bazı bölümleri sonradan
+> değişmiştir. Kayıt ortamı W25Q flash yerine microSD karttır, güç devresinde 3 × 3300 µF kondansatör vardır, açılış ikili
+> aramayla yapılır. Son durum: [final raporu](final_rapor/Final_Rapor.pdf) ve [test defteri](test_sonuclari.md).
+
 > **Durum:** Taslak v0.1 (2026-10-22) · **Hazırlayan:** İbrahim Mert Akbaş
 >
 > **Proje:** Güç Kesintisine Dayanıklı Veri Kayıt Cihazı (Mini Kara Kutu)
