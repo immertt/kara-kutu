@@ -899,6 +899,7 @@ bulunamazsa kart artık **kendiliğinden formatlanmaz** (gevşek kablo dolu kart
 |---|---|
 | **Tarih** | 2026-12-21 |
 | **Kod** | test: `test_sd_kurtarma`; karar kuralı `uygulama.c` `sd_kurtar` ile aynı |
+| **Ham kayıt** | `docs/test_kayitlari/T15_sd_kurtarma_2026-12-21.txt` |
 
 Kart yazma sırasında düşer; adaptör ve KKFS sıfırdan bağlanır. Hata anındaki kayıt karta ulaşmış da olabilir, ulaşmamış da:
 mount sonrası sıra numarası ilerlediyse kayıt karttadır, ilerlemediyse yeniden yazılır.
@@ -925,6 +926,7 @@ Ham kayıt: `docs/test_kayitlari/D18a_v06_crc_2026-12-21.txt`.
 o alana koyduğu değer tanımsızdır; sürücü sağlam veriyi bozuk sanıp reddediyordu.
 
 **T16 (PC, `test_sd/test.bat`):** SD kartın SPI davranışı byte düzeyinde taklit edildi (CMD59 yoksa CRC alanı rastgele).
+Ham kayıt: `docs/test_kayitlari/T16_sd_spi_taklit_2026-12-21.txt`.
 
 | | v0.6 sürücüsü | v0.6.1 sürücüsü |
 |---|---|---|

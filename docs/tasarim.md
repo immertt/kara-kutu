@@ -4,14 +4,14 @@
 > değişmiştir. Kayıt ortamı W25Q flash yerine microSD karttır, güç devresinde 3 × 3300 µF kondansatör vardır, açılış ikili
 > aramayla yapılır. Son durum: [final raporu](final_rapor/Final_Rapor.pdf) ve [test defteri](test_sonuclari.md).
 
-> **Durum:** Taslak v0.1 (2026-10-22) · **Hazırlayan:** İbrahim Mert Akbaş
+> **Durum:** Başlangıç tasarımı, v0.3 (2026-10-22) · **Hazırlayan:** İbrahim Mert Akbaş
 >
 > **Proje:** Güç Kesintisine Dayanıklı Veri Kayıt Cihazı (Mini Kara Kutu)
 >
 > **Ders:** Design Project · **Danışman:** Dr. Öğr. Üyesi Fehim Köylü
 >
 > Bu doküman her tasarım kararını ve **neden** öyle seçildiğini kayıt altına alır.
-> `⚠️ AÇIK SORU` ile işaretli maddeler henüz karara bağlanmamıştır (bkz. Bölüm 11).
+> `⚠️ AÇIK SORU` ile işaretli maddeler bu belge yazılırken açıktı; hepsinin sonucu Bölüm 11'dedir.
 
 ---
 
@@ -372,17 +372,17 @@ bir arayüz üzerinden erişir: `oku()`, `yaz()`, `sil()`. Böylece:
 
 ---
 
-## 11. Açık sorular
+## 11. Açık sorular ve sonuçları
 
-| # | Soru | Kim / ne zaman |
+| # | Soru | Sonuç |
 |---|---|---|
-| S1 | W25Q64 mü W25Q128 mü? SD kart modülü alınabildi mi? | İbrahim — sipariş |
-| S2 | Sürekli kayıt için 10 Hz yeterli mi? | İbrahim + danışman |
-| S3 | Olay eşiği: titreşim ≥ 4 kenar **ve/veya** ivme farkı > ? g | Denemelerle (H5) |
-| S4 | İvmeölçer ölçeği ±2 g mi, ±8 g mi? (Darbe ±2 g'yi aşabilir) | Denemelerle |
-| S5 | Kesinti algılama: PVD mi, ADC analog watchdog mu? | Ölçümle (H5) |
-| S6 | Ön-tetik tamponu CCM RAM'de mi, normal RAM'de mi? | Ölçümle |
-| S7 | LittleFS/FatFs karşılaştırmasının kapsamı danışmanın beklentisine uygun mu? | Danışman |
+| S1 | W25Q64 mü W25Q128 mü? SD kart modülü alınabildi mi? | W25Q temin edilemedi; microSD kart (HW-125 modülü) kullanıldı |
+| S2 | Sürekli kayıt için 10 Hz yeterli mi? | 10 Hz ile devam edildi; darbelerde ayrıca 100 Hz olay kaydı var |
+| S3 | Olay eşiği: titreşim ≥ 4 kenar **ve/veya** ivme farkı > ? g | Yalnızca ivme: son ~80 ms ortalamasından 500 mg'dan fazla sapma (T14, D16b) |
+| S4 | İvmeölçer ölçeği ±2 g mi, ±8 g mi? (Darbe ±2 g'yi aşabilir) | ±2 g; daha sert darbelerin tepesi kırpılır (raporda Bölüm 8) |
+| S5 | Kesinti algılama: PVD mi, ADC analog watchdog mu? | ADC analog watchdog, 3 ms doğrulama ile (T10) |
+| S6 | Ön-tetik tamponu CCM RAM'de mi, normal RAM'de mi? | Normal RAM |
+| S7 | LittleFS/FatFs karşılaştırmasının kapsamı danışmanın beklentisine uygun mu? | FatFs ile ölçülerek karşılaştırıldı (T7); littlefs ile ölçüm yapılmadı |
 
 ---
 

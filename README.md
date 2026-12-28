@@ -24,7 +24,10 @@ Hazırlayan: İbrahim Mert Akbaş · Danışman: Dr. Öğr. Üyesi Fehim Köylü
 | Açılış süresi | Gerçek kart | 3.050 ms → **27 ms** |
 | Kayıt başına yazma süresi | Gerçek kart | KKFS **1,26 ms**, FatFs (her kayıtta `f_sync`) 2,23 ms |
 
-Yöntem, ham kayıtlar ve sınırlar rapor ile [test defterinde](docs/test_sonuclari.md) yer alır.
+**Sınır:** SD kartın yarım kalan bloğu tümüyle bozduğu en kötü varsayımda, tek kesintide en çok 126 kayıt (12,6 s) kaybolabilir;
+bozuk kayıt o durumda da geçerli sayılmaz (raporda Bölüm 6.2 ve 8).
+
+Yöntem, ham kayıtlar ve diğer sınırlar rapor ile [test defterinde](docs/test_sonuclari.md) yer alır.
 
 ## Nasıl çalışır?
 
@@ -48,13 +51,18 @@ Yöntem, ham kayıtlar ve sınırlar rapor ile [test defterinde](docs/test_sonuc
 | [`araclar/`](araclar) | Kart dökümünü doğrulayıp CSV ve grafiğe çeviren Python aracı |
 | [`docs/`](docs) | Raporlar, tasarım belgesi, test defteri, ham ölçüm kayıtları |
 
+## Karta yükleme
+
+STM32CubeIDE'de `File > Import > Existing Projects into Workspace` ile `01_blink/STM32CubeIDE` klasörünü seçin ve **Debug**
+yapılandırmasıyla derleyin. Bütün ölçümler bu yapılandırmayla yapılmıştır; Release yapılandırması ayarlanmamıştır.
+
 ## Testleri çalıştırma (Windows, GCC gerekir)
 
 ```bat
-kkfs\test.bat            :: 318 denetim, 10.000 kesinti testleri dahil (yaklaşık 20 saniye)
-test_sd\test.bat         :: SD sürücüsü, gürültülü hat dahil
-karsilastirma\t7.bat     :: KKFS / FatFs karşılaştırması
-karsilastirma\cop_kaybi.bat :: en kötü SD modelinde kesinti başına kayıp
+kkfs\test.bat                :: 318 denetim, 10.000 kesinti testleri dahil (yaklaşık 20 saniye)
+test_sd\test.bat             :: SD sürücüsü, gürültülü hat dahil
+karsilastirma\t7.bat         :: KKFS / FatFs karşılaştırması
+karsilastirma\cop_kaybi.bat  :: en kötü SD modelinde kesinti başına kayıp
 ```
 
 `kkfs\test.bat` çıktısındaki "cop" modelinde görülen K2 sayısı bir hata değildir: yazılmakta olan bloğun tamamen
