@@ -127,7 +127,7 @@ const icindekiler = [
 const icerik = [
   H1("ÖZET"),
   P("Bu projede, elektrik herhangi bir anda kesilse bile kaydettiği veriyi kaybetmeyen bir veri kayıt cihazı (mini kara kutu) geliştirilmiştir. Cihaz STM32F407 mikrodenetleyicisi üzerinde çalışır; ivme, titreşim, mesafe, ışık ve sıcaklık verilerini saniyede 10 kez, tarih ve saat damgasıyla microSD karta kaydeder. Bir darbe algıladığında, darbeden 2 saniye önceki ve 2 saniye sonraki ivmeyi ayrıca 100 Hz hızla saklar."),
-  P("Projenin özgün kısmı, bu iş için sıfırdan yazılan **KKFS (Kara Kutu Dosya Sistemi)**’dir. KKFS eski verinin üstüne hiç yazmaz, her kaydı CRC32 ile mühürleyip sona ekler ve açılışta kaldığı yeri belleğin kendisinden bulur. Elektrik gittiğinde cihazı kısa süre ayakta tutan kondansatörlü bir devre, son kayıtların yazılmasına zaman tanır."),
+  P("Projenin özgün kısmı, bu iş için sıfırdan yazılan **KKFS (Kara Kutu Dosya Sistemi)**’dir. KKFS eski kayıtları hiç değiştirmez, her yeni kaydı CRC32 ile mühürleyip sona ekler ve açılışta kaldığı yeri belleğin kendisinden bulur. Elektrik gittiğinde cihazı kısa süre ayakta tutan kondansatörlü bir devre, son kayıtların yazılmasına zaman tanır."),
   P("KKFS, bilgisayar simülasyonunda **10.000 rastgele elektrik kesintisine** maruz bırakılmış, 1.452.064 kaydın hiçbiri kaybolmamış ve hiçbir bozuk kayıt geçerli sayılmamıştır. Test, 10 farklı rastgelelik başlangıcı ve üç bellek modeliyle toplam **300.000 kesintiye** genişletilmiş, sonuç değişmemiştir. Yazılan bloğun tümüyle bozulduğu en kötü varsayımda kayıt kaybolabilmekte, ancak bozuk veri yine geçerli sayılmamaktadır. Gerçek donanımda, röleyle yapılan **171 elektrik kesintisinin 171’inde** cihaz güç kaybını kaydetmiş, yeniden açılmış ve kayıtlarda boşluk oluşmamıştır. Aynı kalıcılık güvencesiyle çalışan hazır FatFs dosya sistemine göre KKFS, gerçek kartta yaklaşık **1,8 kat** hızlıdır."),
   P("**Anahtar kelimeler:** gömülü sistemler, STM32, günlük yapılı dosya sistemi, güç kesintisi, veri bütünlüğü, CRC, microSD"),
 
@@ -381,7 +381,7 @@ const icerik = [
   H1("9. SONUÇ"),
   P("Bu projede sensörlerden veri toplayan, darbeleri öncesiyle birlikte kaydeden ve elektrik kesintisine dayanan bir kayıt cihazı donanımı ve yazılımıyla tamamlanmıştır. Cihazın temelinde, bu iş için yazılan KKFS dosya sistemi vardır."),
   P("Ana iddia iki düzeyde sınanmıştır. Simülasyonda, ilk 10.000 kesintilik testte ve ardından 300.000 kesintide onaylanmış hiçbir kayıt kaybolmamış, bozuk hiçbir kayıt kabul edilmemiştir. En kötü bellek varsayımında bile sonuç yanlış veri değil, eksik veri olmuştur. Gerçek donanımda yapılan 171 kesintinin hepsinde cihaz güç kaybını kaydetmiş ve kaldığı yerden devam etmiştir. Testin kendisi de bilerek eklenen hatalarla sınanmış, bulunan kör nokta giderilmiştir."),
-  P("Projenin öğrettiği en önemli ders, varsayımların ölçülmesi gerektiğidir. “5V” hattının gerçekte 4,2 V dolayında olması, dahili flash’ın silinirken işlemciyi durdurması ve ilk kesinti testinin gerçek bir hatayı kaçırması ancak ölçerek görülmüş; her biri tasarımı değiştirmiştir."),
+  P("Projenin öğrettiği en önemli ders, varsayımların ölçülmesi gerektiğidir. “5V” hattının gerçekte 4,2 V dolayında olması, dahili flash’ın silinirken işlemciyi durdurması ve ilk kesinti testinin bilerek eklenen bir hatayı kaçırması ancak ölçerek görülmüş; her biri tasarımı ya da testleri değiştirmiştir."),
 
   H1("KAYNAKLAR"),
   K("[1] M. Rosenblum, J. K. Ousterhout, “The Design and Implementation of a Log-Structured File System,” ~ACM Transactions on Computer Systems~, vol. 10, no. 1, 1992."),
